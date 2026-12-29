@@ -1,0 +1,2646 @@
+<!DOCTYPE html>
+<html lang="ko"><head>
+<script data-gemini-client-app-runtime="true" data-bard-client-injected="true">(function() {
+  // Rate limit: cap messages per 1000ms window to avoid freezing parent window on infinite log loops
+  var MAX_MESSAGES_PER_SEC = 100;
+  var windowStart = Date.now();
+  var sentCount = 0;
+  function postToParent(msg) {
+    var now = Date.now();
+    if (now - windowStart >= 1000) {
+      windowStart = now;
+      sentCount = 0;
+    }
+    if (sentCount >= MAX_MESSAGES_PER_SEC) {
+      return;
+    }
+    sentCount++;
+    window.parent.postMessage(msg, '*');
+  }
+
+  // 1. Console & Error Interception
+  var originalConsoleLog = console.log;
+  var originalConsoleWarn = console.warn;
+  var originalConsoleError = console.error;
+
+  function stringifyArg(arg) {
+    if (arg instanceof Error) {
+      return arg.message || String(arg);
+    }
+    if (typeof arg === 'object' && arg !== null) {
+      try {
+        return JSON.stringify(arg);
+      } catch (e) {
+        return '[Circular Object]';
+      }
+    }
+    return String(arg);
+  }
+
+  function stringifyArgs(args) {
+    var parts = [];
+    for (var i = 0; i < args.length; i++) {
+      parts.push(stringifyArg(args[i]));
+    }
+    return parts.join(' ');
+  }
+
+  function getErrorDetails(err) {
+    if (err instanceof Error) {
+      return {
+        message: err.message || String(err),
+        name: err.name || 'Error',
+        stack: err.stack || null
+      };
+    }
+    try {
+      return {
+        message: typeof err === 'string' ? err : JSON.stringify(err),
+        name: 'UnknownErrorType',
+        stack: null
+      };
+    } catch (e) {
+      return {
+        message: String(err),
+        name: 'UnknownErrorType',
+        stack: null
+      };
+    }
+  }
+
+  console.log = function() {
+    var args = Array.prototype.slice.call(arguments);
+    var message = stringifyArgs(args);
+    postToParent({
+      type: 'log',
+      level: 'log',
+      message: message,
+      timestamp: Date.now()
+    });
+    if (originalConsoleLog) {
+      originalConsoleLog.apply(console, args);
+    }
+  };
+
+  console.warn = function() {
+    var args = Array.prototype.slice.call(arguments);
+    var message = stringifyArgs(args);
+    postToParent({
+      type: 'log',
+      level: 'warn',
+      message: message,
+      timestamp: Date.now()
+    });
+    if (originalConsoleWarn) {
+      originalConsoleWarn.apply(console, args);
+    }
+  };
+
+  console.error = function() {
+    var args = Array.prototype.slice.call(arguments);
+    var errArg = null;
+    for (var i = 0; i < args.length; i++) {
+      if (args[i] instanceof Error || (args[i] && typeof args[i] === 'object' && 'stack' in args[i])) {
+        errArg = args[i];
+        break;
+      }
+    }
+    var first = args[0];
+    var details = getErrorDetails(errArg || first);
+    var name = first instanceof Error ? getErrorDetails(first).name : 'ConsoleLoggedError';
+    var message = args.length > 1 ? stringifyArgs(args) : details.message;
+    postToParent({
+      type: 'error',
+      source: 'CONSOLE_ERROR',
+      message: message,
+      name: name,
+      stack: details.stack,
+      timestamp: Date.now()
+    });
+    if (originalConsoleError) {
+      originalConsoleError.apply(console, args);
+    }
+  };
+
+  window.addEventListener('error', function(event) {
+    var details = event.error ? getErrorDetails(event.error) : {
+      message: event.message || 'Script error',
+      name: 'GlobalError',
+      stack: null
+    };
+    postToParent({
+      type: 'error',
+      source: 'global',
+      message: details.message,
+      name: details.name,
+      stack: details.stack,
+      timestamp: Date.now()
+    });
+  });
+
+  window.addEventListener('unhandledrejection', function(event) {
+    var details = getErrorDetails(event.reason);
+    postToParent({
+      type: 'error',
+      source: 'unhandledrejection',
+      message: details.message || 'Unhandled Promise Rejection',
+      name: details.name || 'UnhandledRejection',
+      stack: details.stack,
+      timestamp: Date.now()
+    });
+  });
+
+  // 2. Prevent Scroll Chaining
+(function() {
+  if (window.__GEMINI_SCROLL_CHAINING_GUARD_INSTALLED__) {
+    return;
+  }
+  window.__GEMINI_SCROLL_CHAINING_GUARD_INSTALLED__ = true;
+
+  var SCROLL_KEYS = {
+    'ArrowUp': 1, 'ArrowDown': 1, 'ArrowLeft': 1, 'ArrowRight': 1,
+    ' ': 1, 'Spacebar': 1, 'PageUp': 1, 'PageDown': 1, 'Home': 1, 'End': 1
+  };
+  var HORIZONTAL_KEYS = { 'ArrowLeft': 1, 'ArrowRight': 1 };
+  var SPACE_KEYS = { ' ': 1, 'Spacebar': 1 };
+  var INTERACTIVE_SPACE_SELECTOR =
+    "button, a, summary, [role='button'], [role='checkbox'], [role='tab'], [role='switch'], [role='menuitem'], [role='option'], [role='radio'], [role='slider']";
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    var tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+      tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  function isInteractiveSpaceTarget(target) {
+    if (!target) return false;
+    var tagName = target.tagName;
+    if (tagName === 'BUTTON' || tagName === 'A' || tagName === 'SUMMARY') {
+      return true;
+    }
+    return typeof target.closest === 'function' && Boolean(target.closest(INTERACTIVE_SPACE_SELECTOR));
+  }
+
+  function canScroll(node, horizontal) {
+    var overflows = horizontal ? node.scrollWidth > node.clientWidth
+                               : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    var style = window.getComputedStyle(node);
+    var overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  function hasScrollableAncestor(target, horizontal) {
+    var node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    var scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS[event.key]) return;
+    if (event.defaultPrevented) return;
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (isTextEntryTarget(event.target)) return;
+    if (SPACE_KEYS[event.key] && isInteractiveSpaceTarget(event.target)) return;
+
+    var horizontal = !!HORIZONTAL_KEYS[event.key];
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(event.target, horizontal)) return;
+
+    event.preventDefault();
+  }, { passive: false });
+})();
+})();</script>
+<script data-bard-client-injected="true">(function() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
+  }
+  var SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+  var PROTOCOL_RELATIVE_RE = /^\/\/[^/\s\\]/;
+
+  function postBlocked(href) {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        {
+          type: 'blockedRelativeNavigation',
+          href: typeof href === 'string' ? href.slice(0, 200) : ''
+        },
+        '*'
+      );
+    }
+  }
+
+  function parseHttpUrl(raw) {
+    try {
+      var parsed = new URL(raw);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed;
+      }
+    } catch (err) {}
+    return null;
+  }
+
+  // SafeContentFrame runs on protocol 'blob:' with origin 'https://<hash>.scf.usercontent.goog'
+  // (or on 'https:' under unsafeDocumentWrite), so compare origin regardless of loc.protocol.
+  function isSameSandboxOriginHttpUrl(parsed) {
+    var loc = window.location;
+    return Boolean(loc && loc.origin && loc.origin !== 'null' && parsed.origin === loc.origin);
+  }
+
+  function isSameDocumentHashUrl(parsed) {
+    var loc = window.location;
+    if (!loc || !parsed.hash) {
+      return false;
+    }
+    return (
+      parsed.protocol === loc.protocol &&
+      parsed.origin === loc.origin &&
+      parsed.pathname === loc.pathname &&
+      parsed.search === loc.search
+    );
+  }
+
+  // Action-less forms and href="" resolve to the current blob: URL (plus a query string for GET),
+  // which cannot be re-fetched and lands on an error page instead of reloading the preview.
+  function isCurrentBlobDocumentUrl(parsed) {
+    var loc = window.location;
+    if (!loc || loc.protocol !== 'blob:' || parsed.protocol !== 'blob:') {
+      return false;
+    }
+    var currentHref = typeof loc.href === 'string' ? loc.href : '';
+    return parsed.href.split(/[?#]/)[0] === currentHref.split(/[?#]/)[0];
+  }
+
+  function getExternalBaseUrl() {
+    var baseEl = document.querySelector('base[href]');
+    if (!baseEl) {
+      return null;
+    }
+    var rawBase = (baseEl.getAttribute('href') || '').trim();
+    if (!rawBase) {
+      return null;
+    }
+    var candidate = PROTOCOL_RELATIVE_RE.test(rawBase) ? 'https:' + rawBase : rawBase;
+    var parsed = parseHttpUrl(candidate);
+    if (!parsed || isSameSandboxOriginHttpUrl(parsed)) {
+      return null;
+    }
+    return parsed;
+  }
+
+  function getTargetElement(target) {
+    if (!target) {
+      return null;
+    }
+    return target.nodeType === 1 ? target : target.parentElement || null;
+  }
+
+  function isPrimaryUnmodifiedClick(event) {
+    return (
+      (typeof event.button !== 'number' || event.button === 0) &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey
+    );
+  }
+
+  function openExternalUrl(url) {
+    if (typeof window.open === 'function') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  function handleExternalOrSameOriginHttp(event, rawHref, parsed, targetAttr, forceOpenInNewTab) {
+    if (isSameDocumentHashUrl(parsed)) {
+      return;
+    }
+    if (isSameSandboxOriginHttpUrl(parsed)) {
+      event.preventDefault();
+      postBlocked(rawHref);
+      return;
+    }
+    if ((forceOpenInNewTab || targetAttr !== '_blank') && isPrimaryUnmodifiedClick(event)) {
+      event.preventDefault();
+      openExternalUrl(parsed.href);
+    }
+  }
+
+  // Bubble phase on window so guest SPA routers and document click listeners that call
+  // event.preventDefault() run before this fallback intercepts the navigation.
+  window.addEventListener('click', function(event) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    var element = getTargetElement(event.target);
+    if (!element || typeof element.closest !== 'function') {
+      return;
+    }
+    var anchor = element.closest('a[href], area[href]');
+    if (!anchor || anchor.hasAttribute('download')) {
+      return;
+    }
+    var rawHref = (anchor.getAttribute('href') || '').trim();
+    // Empty href="" is a cross-document navigation to the current document (or <base href>), so it
+    // falls through to the external-base / blocked handling below instead of returning early.
+    if (rawHref.charAt(0) === '#') {
+      return;
+    }
+    var targetAttr = (anchor.getAttribute('target') || '').trim().toLowerCase();
+    var isBlob = Boolean(window.location && window.location.protocol === 'blob:');
+
+    if (PROTOCOL_RELATIVE_RE.test(rawHref)) {
+      var protoUrl = parseHttpUrl('https:' + rawHref);
+      if (protoUrl) {
+        handleExternalOrSameOriginHttp(event, rawHref, protoUrl, targetAttr, isBlob);
+      }
+      return;
+    }
+
+    if (SCHEME_RE.test(rawHref)) {
+      var scheme = rawHref.slice(0, rawHref.indexOf(':') + 1).toLowerCase();
+      if (scheme === 'file:') {
+        event.preventDefault();
+        postBlocked(rawHref);
+        return;
+      }
+      if (scheme !== 'http:' && scheme !== 'https:') {
+        return;
+      }
+      var httpUrl = parseHttpUrl(rawHref);
+      if (httpUrl) {
+        handleExternalOrSameOriginHttp(event, rawHref, httpUrl, targetAttr, false);
+      }
+      return;
+    }
+
+    var externalBase = getExternalBaseUrl();
+    if (externalBase) {
+      try {
+        var resolvedExternal = new URL(rawHref, externalBase.href);
+        if (resolvedExternal.protocol === 'http:' || resolvedExternal.protocol === 'https:') {
+          if (targetAttr !== '_blank' && isPrimaryUnmodifiedClick(event)) {
+            event.preventDefault();
+            openExternalUrl(resolvedExternal.href);
+          }
+          return;
+        }
+      } catch (err) {}
+    }
+
+    event.preventDefault();
+    postBlocked(rawHref);
+  });
+
+  // Bubble-phase submit fallback so relative/same-origin/actionless <form> submissions are blocked
+  // on browsers without Navigation API and on target="_blank" forms while preserving SPA onSubmit
+  // handlers that call event.preventDefault() and in-document method="dialog" forms.
+  window.addEventListener('submit', function(event) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    var element = getTargetElement(event.target);
+    if (!element) {
+      return;
+    }
+    var form =
+      element.tagName && element.tagName.toUpperCase() === 'FORM'
+        ? element
+        : typeof element.closest === 'function'
+          ? element.closest('form')
+          : null;
+    if (!form || typeof form.getAttribute !== 'function') {
+      return;
+    }
+    var submitter = event.submitter;
+    var hasSubmitterMethod = Boolean(
+      submitter && typeof submitter.hasAttribute === 'function' && submitter.hasAttribute('formmethod')
+    );
+    var method = (
+      (hasSubmitterMethod ? submitter.getAttribute('formmethod') : form.getAttribute('method')) || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (method === 'dialog') {
+      return;
+    }
+    var hasSubmitterAction = Boolean(
+      submitter && typeof submitter.hasAttribute === 'function' && submitter.hasAttribute('formaction')
+    );
+    var rawAction = (
+      (hasSubmitterAction ? submitter.getAttribute('formaction') : form.getAttribute('action')) || ''
+    ).trim();
+
+    if (PROTOCOL_RELATIVE_RE.test(rawAction)) {
+      var protoActionUrl = parseHttpUrl('https:' + rawAction);
+      if (protoActionUrl && isSameSandboxOriginHttpUrl(protoActionUrl)) {
+        event.preventDefault();
+        postBlocked(rawAction);
+      }
+      return;
+    }
+
+    if (SCHEME_RE.test(rawAction)) {
+      var actionScheme = rawAction.slice(0, rawAction.indexOf(':') + 1).toLowerCase();
+      if (actionScheme === 'file:') {
+        event.preventDefault();
+        postBlocked(rawAction);
+        return;
+      }
+      if (actionScheme !== 'http:' && actionScheme !== 'https:') {
+        return;
+      }
+      var httpActionUrl = parseHttpUrl(rawAction);
+      if (httpActionUrl && isSameSandboxOriginHttpUrl(httpActionUrl)) {
+        event.preventDefault();
+        postBlocked(rawAction);
+      }
+      return;
+    }
+
+    var externalBase = getExternalBaseUrl();
+    if (externalBase) {
+      try {
+        var resolvedAction = new URL(rawAction, externalBase.href);
+        if (
+          (resolvedAction.protocol === 'http:' || resolvedAction.protocol === 'https:') &&
+          !isSameSandboxOriginHttpUrl(resolvedAction)
+        ) {
+          return;
+        }
+      } catch (err) {}
+    }
+
+    event.preventDefault();
+    postBlocked(rawAction);
+  });
+
+  // Defense-in-depth for cross-document relative navigations that bypass click/submit (for example
+  // programmatic form.submit() or clicks whose propagation was stopped without preventDefault).
+  if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+    window.navigation.addEventListener('navigate', function(event) {
+      if (
+        event.defaultPrevented ||
+        !event.cancelable ||
+        event.hashChange ||
+        event.downloadRequest ||
+        event.navigationType === 'reload'
+      ) {
+        return;
+      }
+      var dest = event.destination;
+      if (!dest || dest.sameDocument) {
+        return;
+      }
+      var destUrl = typeof dest.url === 'string' ? dest.url.trim() : '';
+      var isBlockedDest = false;
+      if (!destUrl || destUrl === 'about:blank' || destUrl === 'about:blank#blocked') {
+        isBlockedDest = true;
+      } else {
+        try {
+          var parsedDest = new URL(destUrl);
+          if (
+            parsedDest.protocol === 'file:' ||
+            ((parsedDest.protocol === 'http:' || parsedDest.protocol === 'https:') &&
+              isSameSandboxOriginHttpUrl(parsedDest)) ||
+            isCurrentBlobDocumentUrl(parsedDest)
+          ) {
+            isBlockedDest = true;
+          }
+        } catch (err) {
+          isBlockedDest = true;
+        }
+      }
+      if (!isBlockedDest) {
+        return;
+      }
+      event.preventDefault();
+      var sourceEl = event.sourceElement;
+      var reportedHref = '';
+      if (sourceEl && typeof sourceEl.getAttribute === 'function') {
+        reportedHref = (
+          sourceEl.getAttribute('formaction') ||
+          sourceEl.getAttribute('href') ||
+          sourceEl.getAttribute('action') ||
+          ''
+        ).trim();
+        if (!reportedHref && sourceEl.form && typeof sourceEl.form.getAttribute === 'function') {
+          reportedHref = (sourceEl.form.getAttribute('action') || '').trim();
+        }
+      }
+      if (
+        !reportedHref &&
+        destUrl &&
+        destUrl.charAt(0) !== ':' &&
+        destUrl.indexOf('blob:') !== 0 &&
+        destUrl !== 'about:blank' &&
+        destUrl !== 'about:blank#blocked'
+      ) {
+        reportedHref = destUrl;
+      }
+      postBlocked(reportedHref);
+    });
+  }
+})();</script>
+<script data-bard-client-injected="true" data-gemini-inline-edit="true">(function() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
+  }
+  document.addEventListener('input', function(event) {
+    var target = event.target;
+    if (
+      target &&
+      (target.isContentEditable === true ||
+        (typeof target.hasAttribute === 'function' && target.hasAttribute('contenteditable')))
+    ) {
+      if (!document.documentElement) {
+        return;
+      }
+      var clonedDoc = document.cloneNode(true);
+      var injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      for (var i = 0; i < injectedScripts.length; i++) {
+        if (injectedScripts[i].parentNode) {
+          injectedScripts[i].parentNode.removeChild(injectedScripts[i]);
+        }
+      }
+      window.parent.postMessage(
+        {
+          type: 'inlineEdit',
+          html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+        },
+        '*'
+      );
+    }
+  });
+})();</script>
+<script data-bard-client-injected="true">(function() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
+  }
+  var OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"][aria-expanded="true"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (var cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    var candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (var i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (err) {}
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0;
+  }
+
+  function hasTextSelection() {
+    var selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    return Boolean(selection) && !selection.isCollapsed && String(selection.toString()).trim().length > 0;
+  }
+
+  function isPlainEscape(event) {
+    return event.key === 'Escape' &&
+      !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      !event.isComposing && !event.repeat && event.keyCode !== 229;
+  }
+
+  var blockedOnCapture = false;
+  window.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape') {
+      blockedOnCapture =
+        hasOpenOverlay() || isNonEmptySearchInput(event.target) || hasTextSelection();
+    }
+  }, { capture: true });
+
+  window.addEventListener('keydown', function(event) {
+    if (!isPlainEscape(event) || event.defaultPrevented || blockedOnCapture) {
+      return;
+    }
+    setTimeout(function() {
+      if (event.defaultPrevented) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'escapeKey' }, '*');
+      }
+    }, 0);
+  });
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<title>88회 년 회비명부</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-muted: #64748b;
+    --primary: #1e3a5f;
+    --primary-2: #2563eb;
+    --primary-soft: #eff6ff;
+    --emerald: #059669;
+    --emerald-soft: #ecfdf5;
+    --rose: #dc2626;
+    --rose-soft: #fef2f2;
+    --amber: #b45309;
+    --amber-soft: #fffbeb;
+    --radius: 14px;
+    --shadow: 0 1px 3px rgba(15,23,42,.06), 0 4px 14px rgba(15,23,42,.04);
+    --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  button, input, select, textarea { font-family: inherit; font-size: inherit; }
+
+  /* Header */
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: var(--primary);
+    color: #fff;
+    box-shadow: 0 2px 10px rgba(15,23,42,.14);
+  }
+  .topbar-inner {
+    max-width: 1440px; margin: 0 auto;
+    padding: 12px 16px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .brand { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .brand-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .brand h1 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
+  .account-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22);
+    color: #fff; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer;
+    transition: background .15s;
+  }
+  .account-chip:hover { background: rgba(255,255,255,.24); }
+  .save-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; color: #bbf7d0; font-weight: 600;
+  }
+  .save-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; display: inline-block; }
+
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    padding: 7px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: all .15s; white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
+  .btn:active { transform: translateY(1px); }
+  .btn-top {
+    background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.24); color: #fff;
+  }
+  .btn-top:hover { background: rgba(255,255,255,.22); border-color: rgba(255,255,255,.36); color: #fff; }
+  .btn-primary { background: var(--primary-2); border-color: var(--primary-2); color: #fff; }
+  .btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+  .btn-danger { background: var(--rose-soft); border-color: #fecaca; color: var(--rose); }
+  .btn-danger:hover { background: #fee2e2; }
+  .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+
+  /* Tabs */
+  .tabs-bar {
+    background: #162c49;
+    border-top: 1px solid rgba(255,255,255,.08);
+  }
+  .tabs-inner {
+    max-width: 1440px; margin: 0 auto; padding: 0 16px;
+    display: flex; align-items: center; gap: 4px; overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs-inner::-webkit-scrollbar { display: none; }
+  .tab-btn {
+    border: none; background: transparent; color: rgba(255,255,255,.72);
+    padding: 10px 16px; font-size: 13.5px; font-weight: 700; cursor: pointer;
+    border-bottom: 3px solid transparent; display: inline-flex; align-items: center; gap: 8px;
+    white-space: nowrap; transition: all .15s;
+  }
+  .tab-btn:hover { color: #fff; }
+  .tab-btn.active { color: #fff; border-bottom-color: #60a5fa; background: rgba(255,255,255,.06); }
+  .tab-pill {
+    font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+    background: rgba(255,255,255,.14); color: #e2e8f0;
+  }
+  .tab-btn.active .tab-pill { background: #60a5fa; color: #0f172a; }
+
+  /* Main Container */
+  .container { max-width: 1440px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+
+  /* KPI Grid */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .kpi-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 5px;
+    min-width: 0;
+  }
+  .kpi-card.balance { background: linear-gradient(135deg, #1e3a5f 0%, #2563eb 100%); color: #fff; border-color: transparent; }
+  .kpi-label {
+    font-size: 12px; font-weight: 700; color: var(--text-muted);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .kpi-card.balance .kpi-label { color: rgba(255,255,255,.85); }
+  .kpi-value {
+    font-size: 22px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .kpi-value.income { color: var(--emerald); }
+  .kpi-value.expense { color: var(--rose); }
+  .kpi-sub { font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .kpi-card.balance .kpi-sub { color: rgba(255,255,255,.82); }
+  .link-toggle {
+    border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--primary-2);
+    border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .link-toggle.linked { background: var(--primary-soft); border-color: #bfdbfe; color: #1d4ed8; }
+  .carry-edit-btn {
+    border: none; background: transparent; color: inherit; padding: 0; margin: 0;
+    font-size: inherit; font-weight: inherit; letter-spacing: inherit; cursor: pointer;
+    border-bottom: 1.5px dashed var(--border-strong); text-align: left;
+  }
+  .carry-edit-btn:hover { border-bottom-color: var(--primary-2); color: var(--primary-2); }
+
+  /* Secondary Status Strip */
+  .stats-strip {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px 16px; box-shadow: var(--shadow);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .stats-items { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+  .stat-item { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .stat-item .label { color: var(--text-muted); font-weight: 600; }
+  .stat-item .val { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stat-item .val.ok { color: var(--emerald); }
+  .stat-item .val.bad { color: var(--rose); }
+  .stat-item .val.over { color: var(--amber); }
+  .progress-wrap { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+  .progress-bar { flex: 1; height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, #059669, #34d399); border-radius: 999px; transition: width .2s; }
+  .mode-switch {
+    display: inline-flex; align-items: center; background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 9px; padding: 2px; gap: 2px;
+  }
+  .mode-btn {
+    border: none; background: transparent; padding: 5px 9px; font-size: 11.5px; font-weight: 700;
+    color: var(--text-muted); border-radius: 7px; cursor: pointer;
+  }
+  .mode-btn.active { background: var(--surface); color: var(--primary); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+  /* Card Panels */
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  .panel-header {
+    padding: 13px 16px; border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    background: var(--surface);
+  }
+  .panel-title { display: flex; align-items: center; gap: 8px; }
+  .panel-title h2 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -0.01em; }
+  .count-chip {
+    background: var(--primary-soft); color: var(--primary-2); border-radius: 999px;
+    padding: 2px 8px; font-size: 11.5px; font-weight: 700;
+  }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .search-input {
+    border: 1px solid var(--border-strong); border-radius: 9px; padding: 6px 10px;
+    font-size: 12.5px; min-width: 170px; background: var(--surface); color: var(--text);
+  }
+  .search-input:focus { outline: none; border-color: var(--primary-2); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  .filter-group { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .filter-chip {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted);
+    padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .filter-chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+
+  /* Table */
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.ledger {
+    width: 100%; border-collapse: separate; border-spacing: 0;
+    font-size: 12.5px; font-variant-numeric: tabular-nums;
+  }
+  table.ledger th, table.ledger td {
+    padding: 7px 6px; border-bottom: 1px solid var(--border); border-right: 1px solid #f1f5f9;
+    text-align: right; white-space: nowrap;
+  }
+  table.ledger thead th {
+    background: #f1f5f9; color: #334155; font-weight: 700; font-size: 12px;
+    position: sticky; top: 0; z-index: 3; border-bottom: 1.5px solid var(--border-strong);
+    text-align: center;
+  }
+  table.ledger th.sticky-l, table.ledger td.sticky-l {
+    position: sticky; left: 0; z-index: 2; background: var(--surface);
+    text-align: left; border-right: 1.5px solid var(--border); padding-left: 12px; padding-right: 10px;
+    min-width: 92px;
+  }
+  table.ledger thead th.sticky-l { z-index: 4; background: #f1f5f9; text-align: left; }
+  table.ledger tbody tr:hover td { background: #f8fafc; }
+  table.ledger tbody tr:hover td.sticky-l { background: #f1f5f9; }
+  table.ledger tbody tr.special-row td { background: #fafbff; font-weight: 600; color: #334155; }
+  table.ledger tbody tr.special-row td.sticky-l { background: #f1f5ff; color: var(--primary); }
+  table.ledger tfoot td {
+    background: #f1f5f9; font-weight: 800; border-top: 2px solid var(--border-strong); border-bottom: none;
+    color: var(--text); padding: 9px 6px;
+  }
+  table.ledger tfoot td.sticky-l { background: #e2e8f0; }
+
+  .member-name-btn {
+    border: none; background: transparent; padding: 0; color: var(--text);
+    font-weight: 700; cursor: pointer; text-align: left; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .member-name-btn:hover { color: var(--primary-2); text-decoration: underline; }
+  .memo-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--amber); display: inline-block; flex-shrink: 0;
+  }
+  td.month-cell { cursor: pointer; min-width: 62px; transition: background .12s; }
+  td.month-cell:hover { background: var(--primary-soft) !important; outline: 1px solid #93c5fd; outline-offset: -1px; }
+  td.month-cell.empty { color: #cbd5e1; }
+  td.month-cell.neg { color: var(--rose); }
+  td.sum-cell { font-weight: 800; color: var(--primary); background: #f8fafc; min-width: 78px; }
+  td.status-cell { text-align: center !important; min-width: 68px; }
+  .badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800;
+  }
+  .badge-paid { background: var(--emerald-soft); color: var(--emerald); }
+  .badge-unpaid { background: var(--rose-soft); color: var(--rose); }
+  .badge-over { background: var(--amber-soft); color: var(--amber); }
+  td.unpaid-cell { font-weight: 700; min-width: 76px; }
+  td.unpaid-cell.neg { color: var(--rose); }
+  td.unpaid-cell.pos { color: var(--amber); }
+  td.unpaid-cell.zero { color: #94a3b8; }
+  td.act-cell { text-align: center !important; width: 38px; padding: 4px !important; }
+  .icon-btn {
+    border: none; background: transparent; color: #94a3b8; cursor: pointer;
+    padding: 4px 6px; border-radius: 6px; font-size: 13px; line-height: 1;
+  }
+  .icon-btn:hover { background: var(--rose-soft); color: var(--rose); }
+
+  /* Expense table & Chart split */
+  .bottom-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; align-items: start; }
+  table.exp-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.exp-table th, table.exp-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  table.exp-table thead th { background: #f1f5f9; color: #334155; font-size: 12px; font-weight: 700; text-align: left; }
+  table.exp-table th.num, table.exp-table td.num { text-align: right; }
+  table.exp-table tbody tr:hover td { background: #f8fafc; }
+  table.exp-table tfoot td { background: #f1f5f9; font-weight: 800; border-top: 2px solid var(--border-strong); }
+  .exp-cell-edit { cursor: pointer; }
+  .exp-cell-edit:hover { background: var(--primary-soft) !important; }
+
+  .chart-body { padding: 14px 16px; }
+  .chart-legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 4px; vertical-align: middle; }
+  .chart-svg { width: 100%; height: auto; display: block; }
+
+  /* Note bar */
+  .note-bar {
+    font-size: 12px; color: var(--text-muted); padding: 10px 16px; background: var(--surface-2);
+    border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 8px 16px;
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 100; background: rgba(15,23,42,.48);
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface); border-radius: 16px; width: 100%; max-width: 420px;
+    box-shadow: 0 20px 50px rgba(15,23,42,.28); overflow: hidden;
+    animation: popIn .14s ease-out;
+  }
+  @keyframes popIn { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
+  .modal-head {
+    padding: 14px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .modal-head h3 { margin: 0; font-size: 15px; font-weight: 800; }
+  .modal-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 12px; font-weight: 700; color: var(--text-muted); }
+  .field input, .field textarea {
+    border: 1px solid var(--border-strong); border-radius: 9px; padding: 9px 11px;
+    font-size: 14px; color: var(--text); width: 100%;
+  }
+  .field input:focus, .field textarea:focus { outline: none; border-color: var(--primary-2); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .quick-amounts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .quick-btn {
+    border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text);
+    padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }
+  .quick-btn:hover { background: var(--primary-soft); border-color: #93c5fd; color: var(--primary-2); }
+  .modal-foot {
+    padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface-2);
+    display: flex; justify-content: flex-end; gap: 8px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: #0f172a; color: #fff; padding: 9px 16px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(15,23,42,.28);
+    opacity: 0; pointer-events: none; transition: all .2s; z-index: 200;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .empty-state { padding: 28px 16px; text-align: center; color: var(--text-muted); font-size: 13px; }
+
+  /* Responsive */
+  @media (max-width: 1024px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bottom-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .topbar-inner { padding: 10px 12px; }
+    .brand h1 { font-size: 16px; }
+    .container { padding: 10px; gap: 12px; }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kpi-card { padding: 11px 12px; }
+    .kpi-value { font-size: 17px; }
+    .stats-strip { padding: 10px 12px; }
+    .stats-items { gap: 10px 14px; }
+    .search-input { min-width: 140px; flex: 1; }
+    table.ledger { font-size: 12px; }
+    table.ledger th.sticky-l, table.ledger td.sticky-l { min-width: 74px; padding-left: 8px; padding-right: 6px; }
+    .btn-label-hide-sm { display: none; }
+  }
+
+  /* Print */
+  @media print {
+    @page { size: landscape; margin: 10mm; }
+    body { background: #fff; font-size: 11px; }
+    .topbar .toolbar, .tabs-bar, .controls, .act-cell, .mode-switch, .link-toggle, .toast, .modal-backdrop { display: none !important; }
+    .topbar { position: static; background: #fff; color: #000; box-shadow: none; border-bottom: 2px solid #000; }
+    .account-chip { background: #fff; color: #000; border: 1px solid #999; }
+    .save-badge { display: none; }
+    .container { padding: 8px 0; gap: 10px; }
+    .kpi-card, .stats-strip, .panel { box-shadow: none; border-color: #cbd5e1; break-inside: avoid; }
+    .kpi-card.balance { background: #f1f5f9 !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .kpi-card.balance .kpi-label, .kpi-card.balance .kpi-sub { color: #334155 !important; }
+    .table-wrap { overflow: visible !important; }
+    table.ledger th, table.ledger td { padding: 4px 4px; font-size: 10px; }
+    table.ledger th.sticky-l, table.ledger td.sticky-l { position: static; }
+    .bottom-grid { grid-template-columns: 1.4fr 1fr; gap: 10px; }
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-row">
+          <h1>88회 년 회비명부</h1>
+          <button type="button" class="account-chip" id="copyAccountBtn" title="계좌번호 복사">
+            <span>농협 352-0841-1831-93 (채수동)</span>
+          </button>
+          <span class="save-badge" id="saveBadge"><span class="save-dot"></span>자동 저장 (10:15:45)</span>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button type="button" class="btn btn-top" id="backupHtmlBtn" title="현재 데이터가 포함된 단일 HTML 백업 저장">HTML 백업</button>
+        <button type="button" class="btn btn-top" id="exportCsvBtn" title="엑셀 호환 UTF-8 BOM CSV 내보내기">CSV 내보내기</button>
+        <button type="button" class="btn btn-top" id="printBtn" title="인쇄 또는 PDF 저장">인쇄/PDF</button>
+        <button type="button" class="btn btn-top" id="resetBtn" title="원본 엑셀 데이터로 복원">원본 복원</button>
+      </div>
+    </div>
+    <nav class="tabs-bar" aria-label="연도별 시트 탭">
+      <div class="tabs-inner" id="tabsBar">
+        <button type="button" class="tab-btn " data-tab-index="0">
+          <span>2025년</span>
+          <span class="tab-pill">9,348,717원</span>
+        </button>
+      
+        <button type="button" class="tab-btn active" data-tab-index="1">
+          <span>2026년</span>
+          <span class="tab-pill">9,714,098원</span>
+        </button>
+      
+        <button type="button" class="tab-btn " data-tab-index="2">
+          <span>2027년</span>
+          <span class="tab-pill">0원</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- KPI Cards -->
+    <section class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card">
+          <div class="kpi-label">
+            <span>전년도 이월</span>
+            <button type="button" class="link-toggle linked" id="toggleCarryLinkBtn">2025년 잔액 연동됨</button>
+          </div>
+          <div class="kpi-value">
+            9,348,717원
+          </div>
+          <div class="kpi-sub">수식: ='2025년'!Q3</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>'26년 수입</span></div>
+          <div class="kpi-value income">5,280,841원</div>
+          <div class="kpi-sub">회비 5,280,000 · 기타/이자 841</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>'26년 지출</span></div>
+          <div class="kpi-value expense">4,915,460원</div>
+          <div class="kpi-sub">세부 지출 12건</div>
+        </div>
+        <div class="kpi-card balance">
+          <div class="kpi-label"><span>회비 잔액</span><span>이월+수입−지출</span></div>
+          <div class="kpi-value">9,714,098원</div>
+          <div class="kpi-sub">2026년 실시간 정산 잔액</div>
+        </div>
+      </section>
+
+    <!-- Stats & Formula Mode Strip -->
+    <section class="stats-strip" id="statsStrip">
+        <div class="stats-items">
+          <div class="stat-item"><span class="label">총 인원</span><span class="val">25명</span></div>
+          <div class="stat-item"><span class="label">완납</span><span class="val ok">18명</span></div>
+          <div class="stat-item"><span class="label">미납</span><span class="val bad">7명</span></div>
+          <div class="stat-item"><span class="label">초과납부</span><span class="val over">1명</span></div>
+          <div class="stat-item"><span class="label">미납금 계</span><span class="val bad">-1,200,000원</span></div>
+          <div class="progress-wrap">
+            <span style="font-size:12px;font-weight:700;color:var(--text-muted)">납부율</span>
+            <div class="progress-bar"><div class="progress-fill" style="width:72%"></div></div>
+            <span style="font-size:12.5px;font-weight:800;color:var(--emerald)">72%</span>
+          </div>
+        </div>
+        <div class="mode-switch" title="완납/미납 판정 수식 규칙 전환">
+          <button type="button" class="mode-btn active" data-mode="exact">엑셀 원본 (=)</button>
+          <button type="button" class="mode-btn " data-mode="smart">스마트 (≥)</button>
+        </div>
+      </section>
+
+    <!-- Members Table Panel -->
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <h2 id="sheetTableTitle">2026년 회원별 회비 납부 내역</h2>
+          <span class="count-chip" id="filteredCountChip">25 / 25명</span>
+        </div>
+        <div class="controls">
+          <input type="search" class="search-input" id="searchInput" placeholder="이름·메모 검색...">
+          <div class="filter-group" id="filterGroup">
+            <button type="button" class="filter-chip active" data-filter="all">전체</button>
+            <button type="button" class="filter-chip" data-filter="paid">완납</button>
+            <button type="button" class="filter-chip" data-filter="unpaid">미납</button>
+            <button type="button" class="filter-chip" data-filter="over">초과납부</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="addMemberBtn">+ 회원 추가</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="ledger" id="membersTable">
+        <thead>
+          <tr>
+            <th class="sticky-l">구분</th>
+            <th>1월</th><th>2월</th><th>3월</th><th>4월</th><th>5월</th><th>6월</th><th>7월</th><th>8월</th><th>9월</th><th>10월</th><th>11월</th><th>12월</th>
+            <th>납부금액</th>
+            <th>비고</th>
+            <th>미납금</th>
+            <th class="act-cell">삭제</th>
+          </tr>
+        </thead>
+      <tbody>
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m5" title="클릭해 회원 정보/기준회비 수정">
+                <span>고형진</span>
+                
+              </button>
+            </td>
+            <td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="0" title="고형진 1월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="1" title="고형진 2월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="2" title="고형진 3월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="3" title="고형진 4월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="4" title="고형진 5월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="5" title="고형진 6월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="6" title="고형진 7월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="7" title="고형진 8월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="8" title="고형진 9월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="9" title="고형진 10월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="10" title="고형진 11월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m5" data-month="11" title="고형진 12월 클릭해 수정">20,000</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m5" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m6" title="클릭해 회원 정보/기준회비 수정">
+                <span>전영하</span>
+                
+              </button>
+            </td>
+            <td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="0" title="전영하 1월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="1" title="전영하 2월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="2" title="전영하 3월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="3" title="전영하 4월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="4" title="전영하 5월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="5" title="전영하 6월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="6" title="전영하 7월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="7" title="전영하 8월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="8" title="전영하 9월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="9" title="전영하 10월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="10" title="전영하 11월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m6" data-month="11" title="전영하 12월 클릭해 수정">20,000</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m6" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m7" title="클릭해 회원 정보/기준회비 수정">
+                <span>김세정</span>
+                
+              </button>
+            </td>
+            <td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="0" title="김세정 1월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="1" title="김세정 2월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="2" title="김세정 3월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="3" title="김세정 4월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="4" title="김세정 5월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="5" title="김세정 6월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="6" title="김세정 7월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="7" title="김세정 8월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="8" title="김세정 9월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="9" title="김세정 10월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="10" title="김세정 11월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m7" data-month="11" title="김세정 12월 클릭해 수정">20,000</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m7" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m8" title="클릭해 회원 정보/기준회비 수정">
+                <span>문영배</span>
+                
+              </button>
+            </td>
+            <td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="0" title="문영배 1월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="1" title="문영배 2월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="2" title="문영배 3월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="3" title="문영배 4월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="4" title="문영배 5월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="5" title="문영배 6월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="6" title="문영배 7월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="7" title="문영배 8월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="8" title="문영배 9월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="9" title="문영배 10월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="10" title="문영배 11월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m8" data-month="11" title="문영배 12월 클릭해 수정">20,000</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m8" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m9" title="클릭해 회원 정보/기준회비 수정">
+                <span>장종범</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="0" title="장종범 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="1" title="장종범 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="2" title="장종범 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="3" title="장종범 4월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m9" data-month="4" title="장종범 5월 클릭해 수정">240,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="5" title="장종범 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="6" title="장종범 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="7" title="장종범 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="8" title="장종범 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="9" title="장종범 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="10" title="장종범 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m9" data-month="11" title="장종범 12월 클릭해 수정">-</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m9" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m10" title="클릭해 회원 정보/기준회비 수정">
+                <span>김성웅</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="0" title="김성웅 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="1" title="김성웅 2월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m10" data-month="2" title="김성웅 3월 클릭해 수정">120,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="3" title="김성웅 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="4" title="김성웅 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="5" title="김성웅 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="6" title="김성웅 7월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m10" data-month="7" title="김성웅 8월 클릭해 수정">100,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="8" title="김성웅 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="9" title="김성웅 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="10" title="김성웅 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m10" data-month="11" title="김성웅 12월 클릭해 수정">-</td>
+            <td class="sum-cell">220,000</td>
+            <td class="status-cell">
+              <span class="badge badge-unpaid" title="완납기준 240,000원">미납</span>
+            </td>
+            <td class="unpaid-cell neg">-20,000</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m10" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m11" title="클릭해 회원 정보/기준회비 수정">
+                <span>강남진</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="0" title="강남진 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="1" title="강남진 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="2" title="강남진 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="3" title="강남진 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="4" title="강남진 5월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m11" data-month="5" title="강남진 6월 클릭해 수정">120,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="6" title="강남진 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="7" title="강남진 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="8" title="강남진 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="9" title="강남진 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m11" data-month="10" title="강남진 11월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m11" data-month="11" title="강남진 12월 클릭해 수정">120,000</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m11" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m12" title="클릭해 회원 정보/기준회비 수정">
+                <span>이재하</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="0" title="이재하 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="1" title="이재하 2월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m12" data-month="2" title="이재하 3월 클릭해 수정">240,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="3" title="이재하 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="4" title="이재하 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="5" title="이재하 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="6" title="이재하 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="7" title="이재하 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="8" title="이재하 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="9" title="이재하 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="10" title="이재하 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m12" data-month="11" title="이재하 12월 클릭해 수정">-</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m12" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m13" title="클릭해 회원 정보/기준회비 수정">
+                <span>박선업</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="0" title="박선업 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="1" title="박선업 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="2" title="박선업 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="3" title="박선업 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="4" title="박선업 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="5" title="박선업 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="6" title="박선업 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="7" title="박선업 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="8" title="박선업 9월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m13" data-month="9" title="박선업 10월 클릭해 수정">240,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="10" title="박선업 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m13" data-month="11" title="박선업 12월 클릭해 수정">-</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m13" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m14" title="클릭해 회원 정보/기준회비 수정">
+                <span>홍세영</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="0" title="홍세영 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="1" title="홍세영 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="2" title="홍세영 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="3" title="홍세영 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="4" title="홍세영 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="5" title="홍세영 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="6" title="홍세영 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="7" title="홍세영 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="8" title="홍세영 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="9" title="홍세영 10월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m14" data-month="10" title="홍세영 11월 클릭해 수정">120,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m14" data-month="11" title="홍세영 12월 클릭해 수정">-</td>
+            <td class="sum-cell">120,000</td>
+            <td class="status-cell">
+              <span class="badge badge-unpaid" title="완납기준 240,000원">미납</span>
+            </td>
+            <td class="unpaid-cell neg">-120,000</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m14" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m15" title="클릭해 회원 정보/기준회비 수정">
+                <span>남정대</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="0" title="남정대 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="1" title="남정대 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="2" title="남정대 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="3" title="남정대 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="4" title="남정대 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="5" title="남정대 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="6" title="남정대 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="7" title="남정대 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="8" title="남정대 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="9" title="남정대 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m15" data-month="10" title="남정대 11월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m15" data-month="11" title="남정대 12월 클릭해 수정">240,000</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m15" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m16" title="클릭해 회원 정보/기준회비 수정">
+                <span>김 성</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="0" title="김 성 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="1" title="김 성 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="2" title="김 성 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="3" title="김 성 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="4" title="김 성 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="5" title="김 성 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="6" title="김 성 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="7" title="김 성 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="8" title="김 성 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="9" title="김 성 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="10" title="김 성 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m16" data-month="11" title="김 성 12월 클릭해 수정">-</td>
+            <td class="sum-cell">0</td>
+            <td class="status-cell">
+              <span class="badge badge-unpaid" title="완납기준 240,000원">미납</span>
+            </td>
+            <td class="unpaid-cell neg">-240,000</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m16" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m17" title="클릭해 회원 정보/기준회비 수정">
+                <span>채수동</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="0" title="채수동 1월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m17" data-month="1" title="채수동 2월 클릭해 수정">240,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="2" title="채수동 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="3" title="채수동 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="4" title="채수동 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="5" title="채수동 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="6" title="채수동 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="7" title="채수동 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="8" title="채수동 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="9" title="채수동 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="10" title="채수동 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m17" data-month="11" title="채수동 12월 클릭해 수정">-</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m17" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m18" title="클릭해 회원 정보/기준회비 수정">
+                <span>신기수</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="0" title="신기수 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="1" title="신기수 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="2" title="신기수 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="3" title="신기수 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="4" title="신기수 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="5" title="신기수 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="6" title="신기수 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="7" title="신기수 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="8" title="신기수 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="9" title="신기수 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m18" data-month="10" title="신기수 11월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m18" data-month="11" title="신기수 12월 클릭해 수정">240,000</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m18" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m19" title="클릭해 회원 정보/기준회비 수정">
+                <span>박두현</span>
+                
+              </button>
+            </td>
+            <td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="0" title="박두현 1월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="1" title="박두현 2월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="2" title="박두현 3월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="3" title="박두현 4월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="4" title="박두현 5월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="5" title="박두현 6월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="6" title="박두현 7월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="7" title="박두현 8월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="8" title="박두현 9월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="9" title="박두현 10월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="10" title="박두현 11월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m19" data-month="11" title="박두현 12월 클릭해 수정">20,000</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m19" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m20" title="클릭해 회원 정보/기준회비 수정">
+                <span>양기한</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="0" title="양기한 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="1" title="양기한 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="2" title="양기한 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="3" title="양기한 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="4" title="양기한 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="5" title="양기한 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="6" title="양기한 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="7" title="양기한 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="8" title="양기한 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="9" title="양기한 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="10" title="양기한 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m20" data-month="11" title="양기한 12월 클릭해 수정">-</td>
+            <td class="sum-cell">0</td>
+            <td class="status-cell">
+              <span class="badge badge-unpaid" title="완납기준 240,000원">미납</span>
+            </td>
+            <td class="unpaid-cell neg">-240,000</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m20" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m21" title="완납기준 240,000 / 차액기준 480,000">
+                <span>강 구</span>
+                <span class="memo-dot"></span>
+              </button>
+            </td>
+            <td class="month-cell " data-kind="member" data-id="2026년_m21" data-month="0" title="강 구 1월 클릭해 수정">240,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="1" title="강 구 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="2" title="강 구 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="3" title="강 구 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="4" title="강 구 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="5" title="강 구 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="6" title="강 구 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="7" title="강 구 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="8" title="강 구 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="9" title="강 구 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="10" title="강 구 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m21" data-month="11" title="강 구 12월 클릭해 수정">-</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell neg">-240,000</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m21" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m22" title="클릭해 회원 정보/기준회비 수정">
+                <span>박정길</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="0" title="박정길 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="1" title="박정길 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="2" title="박정길 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="3" title="박정길 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="4" title="박정길 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="5" title="박정길 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="6" title="박정길 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="7" title="박정길 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="8" title="박정길 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="9" title="박정길 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="10" title="박정길 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m22" data-month="11" title="박정길 12월 클릭해 수정">-</td>
+            <td class="sum-cell">0</td>
+            <td class="status-cell">
+              <span class="badge badge-unpaid" title="완납기준 240,000원">미납</span>
+            </td>
+            <td class="unpaid-cell neg">-240,000</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m22" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m23" title="클릭해 회원 정보/기준회비 수정">
+                <span>권영일</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="0" title="권영일 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="1" title="권영일 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="2" title="권영일 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="3" title="권영일 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="4" title="권영일 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="5" title="권영일 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="6" title="권영일 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="7" title="권영일 8월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m23" data-month="8" title="권영일 9월 클릭해 수정">240,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="9" title="권영일 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="10" title="권영일 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m23" data-month="11" title="권영일 12월 클릭해 수정">-</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m23" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m24" title="클릭해 회원 정보/기준회비 수정">
+                <span>김덕식</span>
+                
+              </button>
+            </td>
+            <td class="month-cell " data-kind="member" data-id="2026년_m24" data-month="0" title="김덕식 1월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m24" data-month="1" title="김덕식 2월 클릭해 수정">20,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m24" data-month="2" title="김덕식 3월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m24" data-month="3" title="김덕식 4월 클릭해 수정">40,000</td><td class="month-cell " data-kind="member" data-id="2026년_m24" data-month="4" title="김덕식 5월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m24" data-month="5" title="김덕식 6월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m24" data-month="6" title="김덕식 7월 클릭해 수정">20,000</td><td class="month-cell " data-kind="member" data-id="2026년_m24" data-month="7" title="김덕식 8월 클릭해 수정">40,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m24" data-month="8" title="김덕식 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m24" data-month="9" title="김덕식 10월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m24" data-month="10" title="김덕식 11월 클릭해 수정">80,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m24" data-month="11" title="김덕식 12월 클릭해 수정">-</td>
+            <td class="sum-cell">260,000</td>
+            <td class="status-cell">
+              <span class="badge badge-over" title="기준액 초과납부">미납</span>
+            </td>
+            <td class="unpaid-cell pos">20,000</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m24" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m25" title="클릭해 회원 정보/기준회비 수정">
+                <span>최상규</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="0" title="최상규 1월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m25" data-month="1" title="최상규 2월 클릭해 수정">240,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="2" title="최상규 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="3" title="최상규 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="4" title="최상규 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="5" title="최상규 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="6" title="최상규 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="7" title="최상규 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="8" title="최상규 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="9" title="최상규 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="10" title="최상규 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m25" data-month="11" title="최상규 12월 클릭해 수정">-</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m25" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m26" title="클릭해 회원 정보/기준회비 수정">
+                <span>박남준</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="0" title="박남준 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="1" title="박남준 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="2" title="박남준 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="3" title="박남준 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="4" title="박남준 5월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m26" data-month="5" title="박남준 6월 클릭해 수정">120,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="6" title="박남준 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="7" title="박남준 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="8" title="박남준 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="9" title="박남준 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="10" title="박남준 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m26" data-month="11" title="박남준 12월 클릭해 수정">-</td>
+            <td class="sum-cell">120,000</td>
+            <td class="status-cell">
+              <span class="badge badge-unpaid" title="완납기준 240,000원">미납</span>
+            </td>
+            <td class="unpaid-cell neg">-120,000</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m26" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m27" title="클릭해 회원 정보/기준회비 수정">
+                <span>이경모</span>
+                
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="0" title="이경모 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="1" title="이경모 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="2" title="이경모 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="3" title="이경모 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="4" title="이경모 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="5" title="이경모 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="6" title="이경모 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="7" title="이경모 8월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="8" title="이경모 9월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m27" data-month="9" title="이경모 10월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m27" data-month="10" title="이경모 11월 클릭해 수정">220,000</td><td class="month-cell " data-kind="member" data-id="2026년_m27" data-month="11" title="이경모 12월 클릭해 수정">20,000</td>
+            <td class="sum-cell">240,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 240,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m27" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m28" title="기준회비 400,000">
+                <span>전성희</span>
+                <span class="memo-dot"></span>
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m28" data-month="0" title="전성희 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m28" data-month="1" title="전성희 2월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m28" data-month="2" title="전성희 3월 클릭해 수정">260,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m28" data-month="3" title="전성희 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m28" data-month="4" title="전성희 5월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m28" data-month="5" title="전성희 6월 클릭해 수정">60,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m28" data-month="6" title="전성희 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m28" data-month="7" title="전성희 8월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m28" data-month="8" title="전성희 9월 클릭해 수정">80,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m28" data-month="9" title="전성희 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m28" data-month="10" title="전성희 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m28" data-month="11" title="전성희 12월 클릭해 수정">-</td>
+            <td class="sum-cell">400,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 400,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m28" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="2026년_m29" title="기준회비 320,000">
+                <span>장정수</span>
+                <span class="memo-dot"></span>
+              </button>
+            </td>
+            <td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="0" title="장정수 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="1" title="장정수 2월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="2" title="장정수 3월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="3" title="장정수 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="4" title="장정수 5월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="5" title="장정수 6월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="6" title="장정수 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="7" title="장정수 8월 클릭해 수정">-</td><td class="month-cell " data-kind="member" data-id="2026년_m29" data-month="8" title="장정수 9월 클릭해 수정">320,000</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="9" title="장정수 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="10" title="장정수 11월 클릭해 수정">-</td><td class="month-cell empty" data-kind="member" data-id="2026년_m29" data-month="11" title="장정수 12월 클릭해 수정">-</td>
+            <td class="sum-cell">320,000</td>
+            <td class="status-cell">
+              <span class="badge badge-paid" title="완납기준 320,000원">완납</span>
+            </td>
+            <td class="unpaid-cell zero">-</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="2026년_m29" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        
+          <tr class="special-row">
+            <td class="sticky-l">기타수익</td>
+            <td class="month-cell empty" data-kind="other" data-month="0" title="기타수익 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="other" data-month="1" title="기타수익 2월 클릭해 수정">-</td><td class="month-cell " data-kind="other" data-month="2" title="기타수익 3월 클릭해 수정">238</td><td class="month-cell empty" data-kind="other" data-month="3" title="기타수익 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="other" data-month="4" title="기타수익 5월 클릭해 수정">-</td><td class="month-cell " data-kind="other" data-month="5" title="기타수익 6월 클릭해 수정">241</td><td class="month-cell empty" data-kind="other" data-month="6" title="기타수익 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="other" data-month="7" title="기타수익 8월 클릭해 수정">-</td><td class="month-cell " data-kind="other" data-month="8" title="기타수익 9월 클릭해 수정">236</td><td class="month-cell empty" data-kind="other" data-month="9" title="기타수익 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="other" data-month="10" title="기타수익 11월 클릭해 수정">-</td><td class="month-cell " data-kind="other" data-month="11" title="기타수익 12월 클릭해 수정">246</td>
+            <td class="sum-cell">961</td>
+            <td class="status-cell"><span style="font-size:11px;color:#475569">미납금 계</span></td>
+            <td class="unpaid-cell neg">-1,200,000</td>
+            <td class="act-cell"></td>
+          </tr>
+        
+          <tr class="special-row">
+            <td class="sticky-l">이자수익</td>
+            <td class="month-cell empty" data-kind="interest" data-month="0" title="이자수익 1월 클릭해 수정">-</td><td class="month-cell empty" data-kind="interest" data-month="1" title="이자수익 2월 클릭해 수정">-</td><td class="month-cell neg" data-kind="interest" data-month="2" title="이자수익 3월 클릭해 수정">-30</td><td class="month-cell empty" data-kind="interest" data-month="3" title="이자수익 4월 클릭해 수정">-</td><td class="month-cell empty" data-kind="interest" data-month="4" title="이자수익 5월 클릭해 수정">-</td><td class="month-cell neg" data-kind="interest" data-month="5" title="이자수익 6월 클릭해 수정">-30</td><td class="month-cell empty" data-kind="interest" data-month="6" title="이자수익 7월 클릭해 수정">-</td><td class="month-cell empty" data-kind="interest" data-month="7" title="이자수익 8월 클릭해 수정">-</td><td class="month-cell neg" data-kind="interest" data-month="8" title="이자수익 9월 클릭해 수정">-30</td><td class="month-cell empty" data-kind="interest" data-month="9" title="이자수익 10월 클릭해 수정">-</td><td class="month-cell empty" data-kind="interest" data-month="10" title="이자수익 11월 클릭해 수정">-</td><td class="month-cell neg" data-kind="interest" data-month="11" title="이자수익 12월 클릭해 수정">-30</td>
+            <td class="sum-cell">-120</td>
+            <td class="status-cell"></td>
+            <td class="unpaid-cell neg"></td>
+            <td class="act-cell"></td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr>
+            <td class="sticky-l">월별 합계</td>
+            <td class="">360,000</td><td class="">600,000</td><td class="">720,208</td><td class="">140,000</td><td class="">360,000</td><td class="">420,211</td><td class="">120,000</td><td class="">240,000</td><td class="">740,206</td><td class="">340,000</td><td class="">520,000</td><td class="">720,216</td>
+            <td>5,280,841</td>
+            <td style="text-align:center">72%</td>
+            <td style="color:var(--rose)">-1,200,000</td>
+            <td class="act-cell"></td>
+          </tr>
+        </tfoot>
+      </table>
+      </div>
+      <div class="note-bar">
+        <span>💡 월별 금액 셀을 클릭하면 바로 수정·입력할 수 있습니다.</span>
+        <span>💡 회원 이름을 클릭하면 이름·기준회비(완납/차액)·메모를 수정할 수 있습니다.</span>
+        <span id="sheetNoteExtra">📌 특이사항: 강 구(완납기준 240,000 / 차액기준 480,000), 전성희(기준회비 400,000), 장정수(기준회비 320,000)</span>
+      </div>
+    </section>
+
+    <!-- Expenses + Monthly Chart -->
+    <section class="bottom-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <h2>세부 지출 내역</h2>
+            <span class="count-chip" id="expenseCountChip">12건</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="addExpenseBtn">+ 지출 추가</button>
+        </div>
+        <div class="table-wrap">
+          <table class="exp-table" id="expenseTable">
+        <thead>
+          <tr>
+            <th style="width:68px">일시</th>
+            <th>내역</th>
+            <th class="num" style="width:94px">금액</th>
+            <th>비고</th>
+            <th class="act-cell">삭제</th>
+          </tr>
+        </thead>
+        <tbody>
+          
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e4" style="white-space:nowrap">1/14</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e4"><strong>1월회 식대</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e4" style="color:var(--rose);font-weight:700">315,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e4" style="color:var(--text-muted)">대복냉면</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e4" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e5" style="white-space:nowrap">3/8</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e5"><strong>황금산숯불바베큐</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e5" style="color:var(--rose);font-weight:700">100,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e5" style="color:var(--text-muted)">오리훈제</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e5" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e6" style="white-space:nowrap">3/8</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e6"><strong>올마트</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e6" style="color:var(--rose);font-weight:700">575,460</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e6" style="color:var(--text-muted)">식품,롤휴지 등</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e6" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e7" style="white-space:nowrap">3/8</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e7"><strong>수옥칡냉면</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e7" style="color:var(--rose);font-weight:700">255,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e7" style="color:var(--text-muted)">선지국,모듬전</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e7" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e8" style="white-space:nowrap">4/15</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e8"><strong>오돼가요..요기요</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e8" style="color:var(--rose);font-weight:700">413,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e8" style="color:var(--text-muted)">삼겹살</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e8" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e9" style="white-space:nowrap">6/17</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e9"><strong>내담</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e9" style="color:var(--rose);font-weight:700">421,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e9" style="color:var(--text-muted)">아구찜</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e9" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e10" style="white-space:nowrap">7/15</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e10"><strong>꽃밭식당</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e10" style="color:var(--rose);font-weight:700">325,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e10" style="color:var(--text-muted)">삼계탕</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e10" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e11" style="white-space:nowrap">9/16</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e11"><strong>고기정원 소믈레</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e11" style="color:var(--rose);font-weight:700">512,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e11" style="color:var(--text-muted)">소고기</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e11" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e12" style="white-space:nowrap">9/22</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e12"><strong>김성웅부의금</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e12" style="color:var(--rose);font-weight:700">500,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e12" style="color:var(--text-muted)"></td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e12" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e13" style="white-space:nowrap">10/14</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e13"><strong>식껍</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e13" style="color:var(--rose);font-weight:700">548,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e13" style="color:var(--text-muted)">돼지고기</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e13" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e14" style="white-space:nowrap">11/18</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e14"><strong>옛골</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e14" style="color:var(--rose);font-weight:700">365,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e14" style="color:var(--text-muted)">갈비찜</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e14" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e_1798506655520" style="white-space:nowrap">12/16</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e_1798506655520"><strong>12월식대</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="2026년_e_1798506655520" style="color:var(--rose);font-weight:700">586,000</td>
+          <td class="exp-cell-edit" data-edit-exp="2026년_e_1798506655520" style="color:var(--text-muted)">동신식육식당</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="2026년_e_1798506655520" title="지출 삭제">🗑</button></td>
+        </tr>
+      
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="2">합계</td>
+            <td class="num" style="color:var(--rose)">4,915,460원</td>
+            <td colspan="2"></td>
+          </tr>
+        </tfoot>
+      </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <h2>월별 수입 · 지출 현황</h2>
+          </div>
+        </div>
+        <div class="chart-body">
+          <div class="chart-legend">
+            <span><span class="legend-dot" style="background:#059669"></span>월별 수입(회비+기타·이자)</span>
+            <span><span class="legend-dot" style="background:#dc2626"></span>월별 지출</span>
+          </div>
+          <svg class="chart-svg" id="monthlyChart" viewBox="0 0 540 240" role="img" aria-label="월별 수입 지출 막대 그래프"><line x1="52" y1="212" x2="528" y2="212" stroke="#e2e8f0" stroke-width="1"></line><text x="46" y="216" text-anchor="end" font-size="10" fill="#64748b">0</text><line x1="52" y1="163" x2="528" y2="163" stroke="#e2e8f0" stroke-width="1"></line><text x="46" y="167" text-anchor="end" font-size="10" fill="#64748b">50만</text><line x1="52" y1="114" x2="528" y2="114" stroke="#e2e8f0" stroke-width="1"></line><text x="46" y="118" text-anchor="end" font-size="10" fill="#64748b">100만</text><line x1="52" y1="65" x2="528" y2="65" stroke="#e2e8f0" stroke-width="1"></line><text x="46" y="69" text-anchor="end" font-size="10" fill="#64748b">150만</text><line x1="52" y1="16" x2="528" y2="16" stroke="#e2e8f0" stroke-width="1"></line><text x="46" y="20" text-anchor="end" font-size="10" fill="#64748b">200만</text><rect x="56.83333333333333" y="176.72" width="14" height="35.28" rx="2" fill="#059669"><title>1월 수입: 360,000원</title></rect><rect x="72.83333333333333" y="181.13" width="14" height="30.87" rx="2" fill="#dc2626"><title>1월 지출: 315,000원</title></rect><text x="71.83333333333333" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">1월</text><rect x="96.49999999999999" y="153.2" width="14" height="58.8" rx="2" fill="#059669"><title>2월 수입: 600,000원</title></rect><text x="111.49999999999999" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">2월</text><rect x="136.16666666666666" y="141.41961600000002" width="14" height="70.580384" rx="2" fill="#059669"><title>3월 수입: 720,208원</title></rect><rect x="152.16666666666666" y="120.81492" width="14" height="91.18508" rx="2" fill="#dc2626"><title>3월 지출: 930,460원</title></rect><text x="151.16666666666666" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">3월</text><rect x="175.83333333333334" y="198.28" width="14" height="13.72" rx="2" fill="#059669"><title>4월 수입: 140,000원</title></rect><rect x="191.83333333333334" y="171.526" width="14" height="40.474" rx="2" fill="#dc2626"><title>4월 지출: 413,000원</title></rect><text x="190.83333333333334" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">4월</text><rect x="215.5" y="176.72" width="14" height="35.28" rx="2" fill="#059669"><title>5월 수입: 360,000원</title></rect><text x="230.5" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">5월</text><rect x="255.16666666666666" y="170.819322" width="14" height="41.180678" rx="2" fill="#059669"><title>6월 수입: 420,211원</title></rect><rect x="271.16666666666663" y="170.74200000000002" width="14" height="41.257999999999996" rx="2" fill="#dc2626"><title>6월 지출: 421,000원</title></rect><text x="270.16666666666663" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">6월</text><rect x="294.8333333333333" y="200.24" width="14" height="11.76" rx="2" fill="#059669"><title>7월 수입: 120,000원</title></rect><rect x="310.8333333333333" y="180.15" width="14" height="31.85" rx="2" fill="#dc2626"><title>7월 지출: 325,000원</title></rect><text x="309.8333333333333" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">7월</text><rect x="334.49999999999994" y="188.48" width="14" height="23.52" rx="2" fill="#059669"><title>8월 수입: 240,000원</title></rect><text x="349.49999999999994" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">8월</text><rect x="374.16666666666663" y="139.459812" width="14" height="72.540188" rx="2" fill="#059669"><title>9월 수입: 740,206원</title></rect><rect x="390.16666666666663" y="112.824" width="14" height="99.176" rx="2" fill="#dc2626"><title>9월 지출: 1,012,000원</title></rect><text x="389.16666666666663" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">9월</text><rect x="413.8333333333333" y="178.68" width="14" height="33.32" rx="2" fill="#059669"><title>10월 수입: 340,000원</title></rect><rect x="429.8333333333333" y="158.296" width="14" height="53.70400000000001" rx="2" fill="#dc2626"><title>10월 지출: 548,000원</title></rect><text x="428.8333333333333" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">10월</text><rect x="453.49999999999994" y="161.04" width="14" height="50.96" rx="2" fill="#059669"><title>11월 수입: 520,000원</title></rect><rect x="469.49999999999994" y="176.23000000000002" width="14" height="35.769999999999996" rx="2" fill="#dc2626"><title>11월 지출: 365,000원</title></rect><text x="468.49999999999994" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">11월</text><rect x="493.16666666666663" y="141.418832" width="14" height="70.58116799999999" rx="2" fill="#059669"><title>12월 수입: 720,216원</title></rect><rect x="509.16666666666663" y="154.572" width="14" height="57.428" rx="2" fill="#dc2626"><title>12월 지출: 586,000원</title></rect><text x="508.16666666666663" y="230" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">12월</text></svg>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Cell / Member / Expense / Confirm Modal -->
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal" id="modalBox">
+      <div class="modal-head">
+        <h3 id="modalTitle">박두현 · 12월 금액 입력</h3>
+        <button type="button" class="icon-btn" id="modalCloseBtn" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody">
+        <div class="field">
+          <label for="monthAmtInput">금액 (원, 비워두거나 0 입력 시 삭제 / 마이너스 허용)</label>
+          <input type="number" id="monthAmtInput" inputmode="numeric" value="" placeholder="예: 20000">
+        </div>
+        <div class="quick-amounts">
+          <button type="button" class="quick-btn" data-q="20000">20,000</button>
+          <button type="button" class="quick-btn" data-q="40000">40,000</button>
+          <button type="button" class="quick-btn" data-q="120000">120,000</button>
+          <button type="button" class="quick-btn" data-q="240000">240,000</button>
+          <button type="button" class="quick-btn" data-q="0" style="color:var(--rose)">지우기(0)</button>
+        </div>
+      </div>
+      <div class="modal-foot" id="modalFoot">
+        <button type="button" class="btn" id="mCancel">취소</button>
+        <button type="button" class="btn btn-primary" id="mSave">적용</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">지출 내역이 추가되었습니다.</div>
+
+  <script id="embedded-initial-state" type="application/json">{"version":1,"account":"농협 352-0841-1831-93 (채수동)","activeSheetIndex":1,"statusMode":"exact","sheets":[{"sheetName":"2025년","label":"2025년","title":"2025년 회비내역   농협352-0841-1831-93(채수동)","incomeLabel":"'25년 수입","expenseLabel":"'25년 지출","carryForwardManual":8851402,"carryForwardLink":null,"members":[{"id":"2025년_m5","origRow":5,"name":"고형진","months":[20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m6","origRow":6,"name":"전영하","months":[20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m7","origRow":7,"name":"김세정","months":[20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m8","origRow":8,"name":"문영배","months":[20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m9","origRow":9,"name":"장종범","months":[null,null,null,240000,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m10","origRow":10,"name":"김성웅","months":[null,null,null,80000,null,60000,null,null,null,null,null,100000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m11","origRow":11,"name":"강남진","months":[null,null,null,null,null,120000,null,null,null,null,120000,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m12","origRow":12,"name":"이재하","months":[null,null,null,null,null,240000,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m13","origRow":13,"name":"박선업","months":[null,null,null,null,null,240000,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m14","origRow":14,"name":"홍세영","months":[null,null,null,null,null,120000,null,null,null,null,null,120000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m15","origRow":15,"name":"남정대","months":[null,null,null,null,null,240000,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m16","origRow":16,"name":"김 성","months":[null,null,null,null,null,null,null,null,240000,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m17","origRow":17,"name":"채수동","months":[null,null,null,null,null,null,null,null,240000,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m18","origRow":18,"name":"신기수","months":[null,null,null,null,null,null,null,null,null,null,120000,120000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m19","origRow":19,"name":"박두현","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m20","origRow":20,"name":"양기한","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m21","origRow":21,"name":"강 구","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m22","origRow":22,"name":"박정길","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m23","origRow":23,"name":"권영일","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m24","origRow":24,"name":"김덕식","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m25","origRow":25,"name":"최상규","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m26","origRow":26,"name":"박남준","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2025년_m27","origRow":27,"name":"이경모","months":[null,null,null,null,null,null,null,null,null,null,null,220000],"qTarget":220000,"rTarget":240000,"memo":"완납기준 220,000 / 차액기준 240,000"}],"otherIncome":{"name":"기타수익","months":[null,null,null,null,null,null,null,null,null,null,null,null]},"interestIncome":{"name":"이자수익","months":[null,null,665,null,null,365,null,null,174,null,null,181]},"expenses":[{"id":"2025년_e4","date":"1/15","item":"1월회 식대 (대복)","amount":270000,"note":"(대복)전골"},{"id":"2025년_e5","date":"2/23","item":"2월회 윷놀이","amount":900420,"note":""},{"id":"2025년_e6","date":"3/14","item":"3월회식비","amount":400000,"note":"문경식껍"},{"id":"2025년_e7","date":"4/8","item":"4월회식비","amount":348000,"note":"며느리골뱅이"},{"id":"2025년_e8","date":"4/21","item":"남정대회원 부의금","amount":500000,"note":""},{"id":"2025년_e9","date":"6/11","item":"6월회식비","amount":404000,"note":"동신식육식당"},{"id":"2025년_e10","date":"7/16","item":"7월회식비","amount":213000,"note":"꽃밭식당"},{"id":"2025년_e11","date":"9/17","item":"9월회식비","amount":430000,"note":"고기정원.소믈래"},{"id":"2025년_e12","date":"11/19","item":"11월회식비","amount":330000,"note":"문경불고기"},{"id":"2025년_e13","date":"12/27","item":"순이네꿈","amount":808000,"note":"전골,팬션"},{"id":"2025년_e14","date":"","item":"황금산숯불바베큐","amount":300000,"note":"오리훈제20마리"},{"id":"2025년_e15","date":"","item":"올마트","amount":100650,"note":"소주,맥주잡화"}],"cached":{"I3":5501385,"M3":5004070,"Q3":9348717,"unpaidTotal":-20000}},{"sheetName":"2026년 ","label":"2026년","title":"2026년 회비내역   농협352-0841-1831-93(채수동)","incomeLabel":"'26년 수입","expenseLabel":"'26년 지출","carryForwardManual":9348717,"carryForwardLink":"2025년","members":[{"id":"2026년_m5","origRow":5,"name":"고형진","months":[20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m6","origRow":6,"name":"전영하","months":[20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m7","origRow":7,"name":"김세정","months":[20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m8","origRow":8,"name":"문영배","months":[20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m9","origRow":9,"name":"장종범","months":[null,null,null,null,240000,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m10","origRow":10,"name":"김성웅","months":[null,null,120000,null,null,null,null,100000,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m11","origRow":11,"name":"강남진","months":[null,null,null,null,null,120000,null,null,null,null,null,120000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m12","origRow":12,"name":"이재하","months":[null,null,240000,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m13","origRow":13,"name":"박선업","months":[null,null,null,null,null,null,null,null,null,240000,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m14","origRow":14,"name":"홍세영","months":[null,null,null,null,null,null,null,null,null,null,120000,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m15","origRow":15,"name":"남정대","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m16","origRow":16,"name":"김 성","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m17","origRow":17,"name":"채수동","months":[null,240000,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m18","origRow":18,"name":"신기수","months":[null,null,null,null,null,null,null,null,null,null,null,240000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m19","origRow":19,"name":"박두현","months":[20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m20","origRow":20,"name":"양기한","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m21","origRow":21,"name":"강 구","months":[240000,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":480000,"memo":"완납기준 240,000 / 차액기준 480,000"},{"id":"2026년_m22","origRow":22,"name":"박정길","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m23","origRow":23,"name":"권영일","months":[null,null,null,null,null,null,null,null,240000,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m24","origRow":24,"name":"김덕식","months":[20000,20000,null,40000,20000,20000,20000,40000,null,null,80000,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m25","origRow":25,"name":"최상규","months":[null,240000,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m26","origRow":26,"name":"박남준","months":[null,null,null,null,null,120000,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m27","origRow":27,"name":"이경모","months":[null,null,null,null,null,null,null,null,null,null,220000,20000],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2026년_m28","origRow":28,"name":"전성희","months":[null,null,260000,null,null,60000,null,null,80000,null,null,null],"qTarget":400000,"rTarget":400000,"memo":"기준회비 400,000"},{"id":"2026년_m29","origRow":29,"name":"장정수","months":[null,null,null,null,null,null,null,null,320000,null,null,null],"qTarget":320000,"rTarget":320000,"memo":"기준회비 320,000"}],"otherIncome":{"name":"기타수익","months":[null,null,238,null,null,241,null,null,236,null,null,246]},"interestIncome":{"name":"이자수익","months":[null,null,-30,null,null,-30,null,null,-30,null,null,-30]},"expenses":[{"id":"2026년_e4","date":"1/14","item":"1월회 식대","amount":315000,"note":"대복냉면"},{"id":"2026년_e5","date":"3/8","item":"황금산숯불바베큐","amount":100000,"note":"오리훈제"},{"id":"2026년_e6","date":"3/8","item":"올마트","amount":575460,"note":"식품,롤휴지 등"},{"id":"2026년_e7","date":"3/8","item":"수옥칡냉면","amount":255000,"note":"선지국,모듬전"},{"id":"2026년_e8","date":"4/15","item":"오돼가요..요기요","amount":413000,"note":"삼겹살"},{"id":"2026년_e9","date":"6/17","item":"내담","amount":421000,"note":"아구찜"},{"id":"2026년_e10","date":"7/15","item":"꽃밭식당","amount":325000,"note":"삼계탕"},{"id":"2026년_e11","date":"9/16","item":"고기정원 소믈레","amount":512000,"note":"소고기"},{"id":"2026년_e12","date":"9/22","item":"김성웅부의금","amount":500000,"note":""},{"id":"2026년_e13","date":"10/14","item":"식껍","amount":548000,"note":"돼지고기"},{"id":"2026년_e14","date":"11/18","item":"옛골","amount":365000,"note":"갈비찜"},{"id":"2026년_e_1798506655520","date":"12/16","item":"12월식대","amount":586000,"note":"동신식육식당"}],"cached":{"I3":4600625,"M3":4329460,"Q3":9619882,"unpaidTotal":-1880000}},{"sheetName":"2027년","label":"2027년","title":"2027년 회비내역   농협352-0841-1831-93(채수동)","incomeLabel":"'27년 수입","expenseLabel":"'27년 지출","carryForwardManual":0,"carryForwardLink":null,"members":[{"id":"2027년_m5","origRow":5,"name":"고형진","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m6","origRow":6,"name":"전영하","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m7","origRow":7,"name":"김세정","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m8","origRow":8,"name":"문영배","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m9","origRow":9,"name":"장종범","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m10","origRow":10,"name":"김성웅","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m11","origRow":11,"name":"강남진","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m12","origRow":12,"name":"이재하","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m13","origRow":13,"name":"박선업","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m14","origRow":14,"name":"홍세영","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m15","origRow":15,"name":"남정대","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m16","origRow":16,"name":"김 성","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m17","origRow":17,"name":"채수동","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m18","origRow":18,"name":"신기수","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m19","origRow":19,"name":"박두현","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m20","origRow":20,"name":"양기한","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m21","origRow":21,"name":"강 구","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m22","origRow":22,"name":"박정길","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m23","origRow":23,"name":"권영일","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m24","origRow":24,"name":"김덕식","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m25","origRow":25,"name":"최상규","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m26","origRow":26,"name":"박남준","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m27","origRow":27,"name":"이경모","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":"원본 SUM 누락(자동보정)"},{"id":"2027년_m28","origRow":28,"name":"전성희","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""},{"id":"2027년_m29","origRow":29,"name":"장정수","months":[null,null,null,null,null,null,null,null,null,null,null,null],"qTarget":240000,"rTarget":240000,"memo":""}],"otherIncome":{"name":"기타수익","months":[null,null,null,null,null,null,null,null,null,null,null,null]},"interestIncome":{"name":"이자수익","months":[null,null,null,null,null,null,null,null,null,null,null,null]},"expenses":[],"cached":{"I3":0,"M3":0,"Q3":0,"unpaidTotal":-6000000}}]}</script>
+  <script>
+  (function() {
+    "use strict";
+    const STORAGE_KEY = "hoebi_88_ledger_v1";
+    const ORIGINAL_DATA = JSON.parse(document.getElementById("embedded-initial-state").textContent);
+
+    let state = loadState();
+    let searchQuery = "";
+    let statusFilter = "all";
+    let toastTimer = null;
+
+    function deepClone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.sheets) && parsed.sheets.length > 0) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return deepClone(ORIGINAL_DATA);
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        const badge = document.getElementById("saveBadge");
+        if (badge) {
+          const now = new Date();
+          const hh = String(now.getHours()).padStart(2, "0");
+          const mm = String(now.getMinutes()).padStart(2, "0");
+          const ss = String(now.getSeconds()).padStart(2, "0");
+          badge.innerHTML = `<span class="save-dot"></span>자동 저장 (${hh}:${mm}:${ss})`;
+        }
+      } catch (e) {
+        const badge = document.getElementById("saveBadge");
+        if (badge) badge.textContent = "메모리 저장(브라우저 제한)";
+      }
+    }
+
+    function fmt(n) {
+      const num = Number(n) || 0;
+      return num.toLocaleString("ko-KR");
+    }
+    function fmtWon(n) { return fmt(n) + "원"; }
+    function esc(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2000);
+    }
+
+    // Core Excel-faithful calculation engine (cross-sheet cascading balance!)
+    function computeAllSheets() {
+      const resultsByName = {};
+      const results = [];
+      for (let i = 0; i < state.sheets.length; i++) {
+        const sheet = state.sheets[i];
+        const carry = (sheet.carryForwardLink && resultsByName[sheet.carryForwardLink] !== undefined)
+          ? resultsByName[sheet.carryForwardLink].balance
+          : (Number(sheet.carryForwardManual) || 0);
+
+        const monthlyIncome = new Array(12).fill(0);
+        const monthlyExpense = new Array(12).fill(0);
+
+        let memberTotalPaid = 0;
+        let unpaidTotal = 0;
+        let paidCount = 0;
+        let unpaidCount = 0;
+        let overCount = 0;
+
+        const memberRows = sheet.members.map(m => {
+          let sum = 0;
+          for (let mo = 0; mo < 12; mo++) {
+            const v = Number(m.months[mo]) || 0;
+            sum += v;
+            monthlyIncome[mo] += v;
+          }
+          memberTotalPaid += sum;
+          const qTarget = Number(m.qTarget) || 0;
+          const rTarget = Number(m.rTarget) || 0;
+          const diff = sum - rTarget; // Excel R col = P - rTarget
+          unpaidTotal += diff;
+
+          // Excel Q col = IF(P=qTarget, "완납", "미납") vs smart mode (>=)
+          const isExactPaid = (sum === qTarget);
+          const isSmartPaid = (sum >= qTarget);
+          const isOver = (sum > qTarget);
+          const status = (state.statusMode === "smart" ? isSmartPaid : isExactPaid) ? "완납" : "미납";
+
+          if (status === "완납") paidCount++; else unpaidCount++;
+          if (isOver) overCount++;
+
+          return { member: m, sum, diff, status, isOver, qTarget, rTarget };
+        });
+
+        let otherSum = 0;
+        for (let mo = 0; mo < 12; mo++) {
+          const v = Number(sheet.otherIncome.months[mo]) || 0;
+          otherSum += v;
+          monthlyIncome[mo] += v;
+        }
+        let interestSum = 0;
+        for (let mo = 0; mo < 12; mo++) {
+          const v = Number(sheet.interestIncome.months[mo]) || 0;
+          interestSum += v;
+          monthlyIncome[mo] += v;
+        }
+
+        const totalIncome = memberTotalPaid + otherSum + interestSum; // Excel I3 = SUM(P5:P30/31)
+        let totalExpense = 0;
+        sheet.expenses.forEach(exp => {
+          const amt = Number(exp.amount) || 0;
+          totalExpense += amt;
+          // Parse month from date string like "1/15" or "12/27"
+          const match = String(exp.date || "").match(/^\s*(\d{1,2})\s*[\/.\-월]/);
+          if (match) {
+            const mIdx = parseInt(match[1], 10) - 1;
+            if (mIdx >= 0 && mIdx < 12) monthlyExpense[mIdx] += amt;
+          }
+        });
+
+        const balance = carry + totalIncome - totalExpense; // Excel Q3 = E3 + I3 - M3
+        const totalMembers = sheet.members.length;
+        const paidRate = totalMembers > 0 ? Math.round((paidCount / totalMembers) * 1000) / 10 : 0;
+
+        const res = {
+          index: i,
+          sheet,
+          carry,
+          memberRows,
+          memberTotalPaid,
+          otherSum,
+          interestSum,
+          totalIncome,
+          totalExpense,
+          balance,
+          unpaidTotal,
+          totalMembers,
+          paidCount,
+          unpaidCount,
+          overCount,
+          paidRate,
+          monthlyIncome,
+          monthlyExpense,
+        };
+        results.push(res);
+        resultsByName[sheet.sheetName] = res;
+      }
+      return results;
+    }
+
+    function renderAll() {
+      const all = computeAllSheets();
+      const idx = Math.min(Math.max(0, state.activeSheetIndex), all.length - 1);
+      state.activeSheetIndex = idx;
+      const cur = all[idx];
+
+      renderTabs(all, idx);
+      renderKpis(cur, all);
+      renderStatsStrip(cur);
+      renderMembersTable(cur);
+      renderExpensesTable(cur);
+      renderChart(cur);
+    }
+
+    function renderTabs(all, activeIdx) {
+      const bar = document.getElementById("tabsBar");
+      bar.innerHTML = all.map((r, i) => `
+        <button type="button" class="tab-btn ${i === activeIdx ? "active" : ""}" data-tab-index="${i}">
+          <span>${esc(r.sheet.label)}</span>
+          <span class="tab-pill">${fmt(r.balance)}원</span>
+        </button>
+      `).join("");
+      bar.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.activeSheetIndex = parseInt(btn.dataset.tabIndex, 10);
+          saveState();
+          renderAll();
+        });
+      });
+    }
+
+    function renderKpis(cur, all) {
+      const idx = cur.index;
+      const prevSheet = idx > 0 ? all[idx - 1].sheet : null;
+      const isLinked = !!(cur.sheet.carryForwardLink);
+      const linkBtn = prevSheet
+        ? `<button type="button" class="link-toggle ${isLinked ? "linked" : ""}" id="toggleCarryLinkBtn">${isLinked ? esc(prevSheet.label) + " 잔액 연동됨" : esc(prevSheet.label) + " 잔액 연동하기"}</button>`
+        : "";
+
+      const grid = document.getElementById("kpiGrid");
+      grid.innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">
+            <span>전년도 이월</span>
+            ${linkBtn}
+          </div>
+          <div class="kpi-value">
+            ${isLinked
+              ? fmtWon(cur.carry)
+              : `<button type="button" class="carry-edit-btn" id="editCarryBtn" title="클릭해서 이월금 수정">${fmtWon(cur.carry)}</button>`}
+          </div>
+          <div class="kpi-sub">${isLinked ? `수식: ='${esc(cur.sheet.carryForwardLink)}'!Q3` : "직접 입력 (클릭해 수정)"}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>${esc(cur.sheet.incomeLabel || "수입 합계")}</span></div>
+          <div class="kpi-value income">${fmtWon(cur.totalIncome)}</div>
+          <div class="kpi-sub">회비 ${fmt(cur.memberTotalPaid)} · 기타/이자 ${fmt(cur.otherSum + cur.interestSum)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>${esc(cur.sheet.expenseLabel || "지출 합계")}</span></div>
+          <div class="kpi-value expense">${fmtWon(cur.totalExpense)}</div>
+          <div class="kpi-sub">세부 지출 ${cur.sheet.expenses.length}건</div>
+        </div>
+        <div class="kpi-card balance">
+          <div class="kpi-label"><span>회비 잔액</span><span>이월+수입−지출</span></div>
+          <div class="kpi-value">${fmtWon(cur.balance)}</div>
+          <div class="kpi-sub">${esc(cur.sheet.label)} 실시간 정산 잔액</div>
+        </div>
+      `;
+
+      const toggleBtn = document.getElementById("toggleCarryLinkBtn");
+      if (toggleBtn && prevSheet) {
+        toggleBtn.addEventListener("click", () => {
+          if (cur.sheet.carryForwardLink) {
+            cur.sheet.carryForwardManual = cur.carry;
+            cur.sheet.carryForwardLink = null;
+            showToast("전년도 이월을 직접 입력 모드로 전환했습니다.");
+          } else {
+            cur.sheet.carryForwardLink = prevSheet.sheetName;
+            showToast(`${prevSheet.label} 잔액과 실시간 연동되었습니다.`);
+          }
+          saveState();
+          renderAll();
+        });
+      }
+      const editCarryBtn = document.getElementById("editCarryBtn");
+      if (editCarryBtn) {
+        editCarryBtn.addEventListener("click", () => openCarryModal(cur.sheet));
+      }
+    }
+
+    function renderStatsStrip(cur) {
+      const strip = document.getElementById("statsStrip");
+      strip.innerHTML = `
+        <div class="stats-items">
+          <div class="stat-item"><span class="label">총 인원</span><span class="val">${cur.totalMembers}명</span></div>
+          <div class="stat-item"><span class="label">완납</span><span class="val ok">${cur.paidCount}명</span></div>
+          <div class="stat-item"><span class="label">미납</span><span class="val bad">${cur.unpaidCount}명</span></div>
+          ${cur.overCount > 0 ? `<div class="stat-item"><span class="label">초과납부</span><span class="val over">${cur.overCount}명</span></div>` : ""}
+          <div class="stat-item"><span class="label">미납금 계</span><span class="val ${cur.unpaidTotal < 0 ? "bad" : "ok"}">${fmtWon(cur.unpaidTotal)}</span></div>
+          <div class="progress-wrap">
+            <span style="font-size:12px;font-weight:700;color:var(--text-muted)">납부율</span>
+            <div class="progress-bar"><div class="progress-fill" style="width:${Math.min(100, cur.paidRate)}%"></div></div>
+            <span style="font-size:12.5px;font-weight:800;color:var(--emerald)">${cur.paidRate}%</span>
+          </div>
+        </div>
+        <div class="mode-switch" title="완납/미납 판정 수식 규칙 전환">
+          <button type="button" class="mode-btn ${state.statusMode === "exact" ? "active" : ""}" data-mode="exact">엑셀 원본 (=)</button>
+          <button type="button" class="mode-btn ${state.statusMode === "smart" ? "active" : ""}" data-mode="smart">스마트 (≥)</button>
+        </div>
+      `;
+      strip.querySelectorAll(".mode-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.statusMode = btn.dataset.mode;
+          saveState();
+          renderAll();
+          showToast(state.statusMode === "exact" ? "엑셀 원본(= 일치) 판정 적용" : "스마트(≥ 이상 완납) 판정 적용");
+        });
+      });
+    }
+
+    function renderMembersTable(cur) {
+      document.getElementById("sheetTableTitle").textContent = `${cur.sheet.label} 회원별 회비 납부 내역`;
+      const q = searchQuery.trim().toLowerCase();
+      const filtered = cur.memberRows.filter(row => {
+        if (q) {
+          const hay = (row.member.name + " " + (row.member.memo || "")).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        if (statusFilter === "paid" && row.status !== "완납") return false;
+        if (statusFilter === "unpaid" && row.status !== "미납") return false;
+        if (statusFilter === "over" && !row.isOver) return false;
+        return true;
+      });
+      document.getElementById("filteredCountChip").textContent = `${filtered.length} / ${cur.totalMembers}명`;
+
+      const monthHeaders = Array.from({length: 12}, (_, i) => `<th>${i + 1}월</th>`).join("");
+      const thead = `
+        <thead>
+          <tr>
+            <th class="sticky-l">구분</th>
+            ${monthHeaders}
+            <th>납부금액</th>
+            <th>비고</th>
+            <th>미납금</th>
+            <th class="act-cell">삭제</th>
+          </tr>
+        </thead>
+      `;
+
+      const memberBody = filtered.map(row => {
+        const m = row.member;
+        const mCells = m.months.map((val, mo) => {
+          const v = Number(val) || 0;
+          const cls = val === null || val === undefined || val === "" || v === 0 ? "empty" : (v < 0 ? "neg" : "");
+          return `<td class="month-cell ${cls}" data-kind="member" data-id="${esc(m.id)}" data-month="${mo}" title="${esc(m.name)} ${mo+1}월 클릭해 수정">${v === 0 ? "-" : fmt(v)}</td>`;
+        }).join("");
+        const badgeCls = row.status === "완납" ? "badge-paid" : (row.isOver ? "badge-over" : "badge-unpaid");
+        const diffCls = row.diff < 0 ? "neg" : (row.diff > 0 ? "pos" : "zero");
+        return `
+          <tr>
+            <td class="sticky-l">
+              <button type="button" class="member-name-btn" data-edit-member="${esc(m.id)}" title="${esc(m.memo || "클릭해 회원 정보/기준회비 수정")}">
+                <span>${esc(m.name)}</span>
+                ${m.memo ? `<span class="memo-dot"></span>` : ""}
+              </button>
+            </td>
+            ${mCells}
+            <td class="sum-cell">${fmt(row.sum)}</td>
+            <td class="status-cell">
+              <span class="badge ${badgeCls}" title="${row.isOver ? "기준액 초과납부" : `완납기준 ${fmt(row.qTarget)}원`}">${row.status}</span>
+            </td>
+            <td class="unpaid-cell ${diffCls}">${row.diff === 0 ? "-" : fmt(row.diff)}</td>
+            <td class="act-cell">
+              <button type="button" class="icon-btn" data-del-member="${esc(m.id)}" title="회원 삭제">🗑</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      function specialRowHtml(kind, sp, sum) {
+        const cells = sp.months.map((val, mo) => {
+          const v = Number(val) || 0;
+          const cls = v === 0 ? "empty" : (v < 0 ? "neg" : "");
+          return `<td class="month-cell ${cls}" data-kind="${kind}" data-month="${mo}" title="${esc(sp.name)} ${mo+1}월 클릭해 수정">${v === 0 ? "-" : fmt(v)}</td>`;
+        }).join("");
+        return `
+          <tr class="special-row">
+            <td class="sticky-l">${esc(sp.name)}</td>
+            ${cells}
+            <td class="sum-cell">${fmt(sum)}</td>
+            <td class="status-cell">${kind === "other" ? "<span style='font-size:11px;color:#475569'>미납금 계</span>" : ""}</td>
+            <td class="unpaid-cell ${cur.unpaidTotal < 0 ? "neg" : "zero"}">${kind === "other" ? fmt(cur.unpaidTotal) : ""}</td>
+            <td class="act-cell"></td>
+          </tr>
+        `;
+      }
+
+      const monthFoot = cur.monthlyIncome.map(v => `<td class="${v < 0 ? "neg" : ""}">${v === 0 ? "-" : fmt(v)}</td>`).join("");
+      const tfoot = `
+        <tfoot>
+          <tr>
+            <td class="sticky-l">월별 합계</td>
+            ${monthFoot}
+            <td>${fmt(cur.totalIncome)}</td>
+            <td style="text-align:center">${cur.paidRate}%</td>
+            <td style="color:${cur.unpaidTotal < 0 ? "var(--rose)" : "var(--emerald)"}">${fmt(cur.unpaidTotal)}</td>
+            <td class="act-cell"></td>
+          </tr>
+        </tfoot>
+      `;
+
+      const emptyMsg = filtered.length === 0
+        ? `<tr><td colspan="17" class="empty-state">검색/필터 조건에 맞는 회원이 없습니다.</td></tr>`
+        : "";
+
+      const tbl = document.getElementById("membersTable");
+      tbl.innerHTML = thead + `<tbody>${memberBody}${emptyMsg}${specialRowHtml("other", cur.sheet.otherIncome, cur.otherSum)}${specialRowHtml("interest", cur.sheet.interestIncome, cur.interestSum)}</tbody>` + tfoot;
+
+      // Extra note about original Excel exceptions present in this sheet
+      const exceptions = cur.sheet.members.filter(m => m.memo).map(m => `${m.name}(${m.memo})`);
+      const noteEl = document.getElementById("sheetNoteExtra");
+      noteEl.textContent = exceptions.length ? `📌 특이사항: ${exceptions.join(", ")}` : "";
+
+      // Listeners
+      tbl.querySelectorAll("td.month-cell").forEach(td => {
+        td.addEventListener("click", () => {
+          openMonthEditModal(cur.sheet, td.dataset.kind, td.dataset.id || null, parseInt(td.dataset.month, 10));
+        });
+      });
+      tbl.querySelectorAll("[data-edit-member]").forEach(btn => {
+        btn.addEventListener("click", () => openMemberModal(cur.sheet, btn.dataset.editMember));
+      });
+      tbl.querySelectorAll("[data-del-member]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const m = cur.sheet.members.find(x => x.id === btn.dataset.delMember);
+          if (!m) return;
+          openConfirmModal("회원 삭제", `<strong>${esc(m.name)}</strong> 회원을 ${esc(cur.sheet.label)} 명부에서 삭제할까요?`, () => {
+            cur.sheet.members = cur.sheet.members.filter(x => x.id !== m.id);
+            saveState();
+            renderAll();
+            showToast(`${m.name} 회원이 삭제되었습니다.`);
+          });
+        });
+      });
+    }
+
+    function renderExpensesTable(cur) {
+      const list = cur.sheet.expenses;
+      document.getElementById("expenseCountChip").textContent = `${list.length}건`;
+      const tbl = document.getElementById("expenseTable");
+      const rows = list.map(e => `
+        <tr>
+          <td class="exp-cell-edit" data-edit-exp="${esc(e.id)}" style="white-space:nowrap">${esc(e.date || "-")}</td>
+          <td class="exp-cell-edit" data-edit-exp="${esc(e.id)}"><strong>${esc(e.item || "(항목 없음)")}</strong></td>
+          <td class="num exp-cell-edit" data-edit-exp="${esc(e.id)}" style="color:var(--rose);font-weight:700">${fmt(e.amount)}</td>
+          <td class="exp-cell-edit" data-edit-exp="${esc(e.id)}" style="color:var(--text-muted)">${esc(e.note || "")}</td>
+          <td class="act-cell"><button type="button" class="icon-btn" data-del-exp="${esc(e.id)}" title="지출 삭제">🗑</button></td>
+        </tr>
+      `).join("");
+
+      tbl.innerHTML = `
+        <thead>
+          <tr>
+            <th style="width:68px">일시</th>
+            <th>내역</th>
+            <th class="num" style="width:94px">금액</th>
+            <th>비고</th>
+            <th class="act-cell">삭제</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows || `<tr><td colspan="5" class="empty-state">등록된 지출 내역이 없습니다.</td></tr>`}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="2">합계</td>
+            <td class="num" style="color:var(--rose)">${fmtWon(cur.totalExpense)}</td>
+            <td colspan="2"></td>
+          </tr>
+        </tfoot>
+      `;
+
+      tbl.querySelectorAll("[data-edit-exp]").forEach(td => {
+        td.addEventListener("click", () => openExpenseModal(cur.sheet, td.dataset.editExp));
+      });
+      tbl.querySelectorAll("[data-del-exp]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const e = cur.sheet.expenses.find(x => x.id === btn.dataset.delExp);
+          if (!e) return;
+          openConfirmModal("지출 삭제", `<strong>${esc(e.item || e.date)}</strong> (${fmtWon(e.amount)}) 내역을 삭제할까요?`, () => {
+            cur.sheet.expenses = cur.sheet.expenses.filter(x => x.id !== e.id);
+            saveState();
+            renderAll();
+            showToast("지출 내역이 삭제되었습니다.");
+          });
+        });
+      });
+    }
+
+    function renderChart(cur) {
+      const svg = document.getElementById("monthlyChart");
+      const W = 540, H = 240;
+      const padL = 52, padR = 12, padT = 16, padB = 28;
+      const innerW = W - padL - padR;
+      const innerH = H - padT - padB;
+      const maxVal = Math.max(100000, ...cur.monthlyIncome.map(v => Math.max(0, v)), ...cur.monthlyExpense.map(v => Math.max(0, v)));
+      // Nice round top
+      const step = Math.pow(10, Math.floor(Math.log10(maxVal)));
+      const yMax = Math.ceil(maxVal / step) * step;
+
+      let out = "";
+      // Grid lines
+      for (let t = 0; t <= 4; t++) {
+        const y = padT + innerH - (innerH * t / 4);
+        const val = Math.round(yMax * t / 4);
+        const label = val >= 10000 ? `${Math.round(val / 10000)}만` : fmt(val);
+        out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"/>`;
+        out += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="#64748b">${label}</text>`;
+      }
+
+      const groupW = innerW / 12;
+      const barW = Math.min(14, (groupW - 8) / 2);
+      for (let i = 0; i < 12; i++) {
+        const inc = Math.max(0, cur.monthlyIncome[i]);
+        const exp = Math.max(0, cur.monthlyExpense[i]);
+        const gx = padL + i * groupW + (groupW - barW * 2 - 2) / 2;
+        const incH = (inc / yMax) * innerH;
+        const expH = (exp / yMax) * innerH;
+        if (inc > 0) {
+          out += `<rect x="${gx}" y="${padT + innerH - incH}" width="${barW}" height="${Math.max(2, incH)}" rx="2" fill="#059669"><title>${i+1}월 수입: ${fmtWon(inc)}</title></rect>`;
+        }
+        if (exp > 0) {
+          out += `<rect x="${gx + barW + 2}" y="${padT + innerH - expH}" width="${barW}" height="${Math.max(2, expH)}" rx="2" fill="#dc2626"><title>${i+1}월 지출: ${fmtWon(exp)}</title></rect>`;
+        }
+        out += `<text x="${padL + i * groupW + groupW / 2}" y="${H - 10}" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">${i + 1}월</text>`;
+      }
+      svg.innerHTML = out;
+    }
+
+    // Modal Helpers
+    const backdrop = document.getElementById("modalBackdrop");
+    const mTitle = document.getElementById("modalTitle");
+    const mBody = document.getElementById("modalBody");
+    const mFoot = document.getElementById("modalFoot");
+
+    function closeModal() { backdrop.classList.remove("open"); }
+    document.getElementById("modalCloseBtn").addEventListener("click", closeModal);
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closeModal(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && backdrop.classList.contains("open")) closeModal(); });
+
+    function openMonthEditModal(sheet, kind, memberId, monthIdx) {
+      let targetObj, labelName;
+      if (kind === "member") {
+        targetObj = sheet.members.find(x => x.id === memberId);
+        if (!targetObj) return;
+        labelName = targetObj.name;
+      } else if (kind === "other") {
+        targetObj = sheet.otherIncome;
+        labelName = targetObj.name;
+      } else {
+        targetObj = sheet.interestIncome;
+        labelName = targetObj.name;
+      }
+      const currentVal = targetObj.months[monthIdx];
+      mTitle.textContent = `${labelName} · ${monthIdx + 1}월 금액 입력`;
+      mBody.innerHTML = `
+        <div class="field">
+          <label for="monthAmtInput">금액 (원, 비워두거나 0 입력 시 삭제 / 마이너스 허용)</label>
+          <input type="number" id="monthAmtInput" inputmode="numeric" value="${currentVal !== null && currentVal !== undefined ? currentVal : ""}" placeholder="예: 20000">
+        </div>
+        <div class="quick-amounts">
+          <button type="button" class="quick-btn" data-q="20000">20,000</button>
+          <button type="button" class="quick-btn" data-q="40000">40,000</button>
+          <button type="button" class="quick-btn" data-q="120000">120,000</button>
+          <button type="button" class="quick-btn" data-q="240000">240,000</button>
+          <button type="button" class="quick-btn" data-q="0" style="color:var(--rose)">지우기(0)</button>
+        </div>
+      `;
+      mFoot.innerHTML = `
+        <button type="button" class="btn" id="mCancel">취소</button>
+        <button type="button" class="btn btn-primary" id="mSave">적용</button>
+      `;
+      backdrop.classList.add("open");
+      const inp = document.getElementById("monthAmtInput");
+      setTimeout(() => { inp.focus(); inp.select(); }, 30);
+
+      mBody.querySelectorAll(".quick-btn").forEach(b => {
+        b.addEventListener("click", () => { inp.value = b.dataset.q; inp.focus(); });
+      });
+      const apply = () => {
+        const raw = inp.value.trim();
+        targetObj.months[monthIdx] = (raw === "" || Number(raw) === 0) ? null : Number(raw);
+        saveState();
+        renderAll();
+        closeModal();
+      };
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+      document.getElementById("mSave").addEventListener("click", apply);
+      document.getElementById("mCancel").addEventListener("click", closeModal);
+    }
+
+    function openCarryModal(sheet) {
+      mTitle.textContent = `${sheet.label} 전년도 이월 수정`;
+      mBody.innerHTML = `
+        <div class="field">
+          <label for="carryInput">전년도 이월 금액 (원)</label>
+          <input type="number" id="carryInput" inputmode="numeric" value="${Number(sheet.carryForwardManual) || 0}">
+        </div>
+      `;
+      mFoot.innerHTML = `
+        <button type="button" class="btn" id="mCancel">취소</button>
+        <button type="button" class="btn btn-primary" id="mSave">저장</button>
+      `;
+      backdrop.classList.add("open");
+      const inp = document.getElementById("carryInput");
+      setTimeout(() => { inp.focus(); inp.select(); }, 30);
+      const apply = () => {
+        sheet.carryForwardManual = Number(inp.value) || 0;
+        saveState();
+        renderAll();
+        closeModal();
+        showToast("전년도 이월 금액이 수정되었습니다.");
+      };
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+      document.getElementById("mSave").addEventListener("click", apply);
+      document.getElementById("mCancel").addEventListener("click", closeModal);
+    }
+
+    function openMemberModal(sheet, memberId) {
+      const existing = memberId ? sheet.members.find(x => x.id === memberId) : null;
+      mTitle.textContent = existing ? `회원 정보 수정 (${existing.name})` : `${sheet.label} 새 회원 추가`;
+      mBody.innerHTML = `
+        <div class="field">
+          <label for="mName">이름</label>
+          <input type="text" id="mName" value="${esc(existing ? existing.name : "")}" placeholder="홍길동">
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="mQTarget">완납 판정 기준액 (Q열)</label>
+            <input type="number" id="mQTarget" inputmode="numeric" value="${existing ? existing.qTarget : 240000}">
+          </div>
+          <div class="field">
+            <label for="mRTarget">미납금 계산 기준액 (R열)</label>
+            <input type="number" id="mRTarget" inputmode="numeric" value="${existing ? existing.rTarget : 240000}">
+          </div>
+        </div>
+        <div class="field">
+          <label for="mMemo">메모 / 연락처 / 비고</label>
+          <input type="text" id="mMemo" value="${esc(existing ? (existing.memo || "") : "")}" placeholder="특이사항이나 연락처">
+        </div>
+      `;
+      mFoot.innerHTML = `
+        <button type="button" class="btn" id="mCancel">취소</button>
+        <button type="button" class="btn btn-primary" id="mSave">${existing ? "수정 저장" : "회원 추가"}</button>
+      `;
+      backdrop.classList.add("open");
+      const nameInp = document.getElementById("mName");
+      setTimeout(() => nameInp.focus(), 30);
+
+      const apply = () => {
+        const name = nameInp.value.trim();
+        if (!name) { nameInp.focus(); return; }
+        const qTarget = Number(document.getElementById("mQTarget").value) || 0;
+        const rTarget = Number(document.getElementById("mRTarget").value) || 0;
+        const memo = document.getElementById("mMemo").value.trim();
+        if (existing) {
+          existing.name = name;
+          existing.qTarget = qTarget;
+          existing.rTarget = rTarget;
+          existing.memo = memo;
+          showToast(`${name} 회원 정보가 수정되었습니다.`);
+        } else {
+          sheet.members.push({
+            id: `${sheet.label}_m_${Date.now()}`,
+            origRow: 999,
+            name,
+            months: new Array(12).fill(null),
+            qTarget,
+            rTarget,
+            memo,
+          });
+          showToast(`${name} 회원이 추가되었습니다.`);
+        }
+        saveState();
+        renderAll();
+        closeModal();
+      };
+      document.getElementById("mSave").addEventListener("click", apply);
+      document.getElementById("mCancel").addEventListener("click", closeModal);
+    }
+
+    function openExpenseModal(sheet, expId) {
+      const existing = expId ? sheet.expenses.find(x => x.id === expId) : null;
+      mTitle.textContent = existing ? "세부 지출 수정" : `${sheet.label} 지출 추가`;
+      mBody.innerHTML = `
+        <div class="field-row">
+          <div class="field">
+            <label for="eDate">일시 (예: 3/15)</label>
+            <input type="text" id="eDate" value="${esc(existing ? existing.date : "")}" placeholder="예: 12/29">
+          </div>
+          <div class="field">
+            <label for="eAmount">금액 (원)</label>
+            <input type="number" id="eAmount" inputmode="numeric" value="${existing ? existing.amount : ""}" placeholder="예: 300000">
+          </div>
+        </div>
+        <div class="field">
+          <label for="eItem">내역 / 항목</label>
+          <input type="text" id="eItem" value="${esc(existing ? existing.item : "")}" placeholder="예: 12월회 식대">
+        </div>
+        <div class="field">
+          <label for="eNote">비고</label>
+          <input type="text" id="eNote" value="${esc(existing ? existing.note : "")}" placeholder="식당명, 상세 내용 등">
+        </div>
+      `;
+      mFoot.innerHTML = `
+        <button type="button" class="btn" id="mCancel">취소</button>
+        <button type="button" class="btn btn-primary" id="mSave">${existing ? "수정 저장" : "지출 추가"}</button>
+      `;
+      backdrop.classList.add("open");
+      const itemInp = document.getElementById("eItem");
+      setTimeout(() => (existing ? itemInp : document.getElementById("eDate")).focus(), 30);
+
+      const apply = () => {
+        const date = document.getElementById("eDate").value.trim();
+        const item = itemInp.value.trim();
+        const amount = Number(document.getElementById("eAmount").value) || 0;
+        const note = document.getElementById("eNote").value.trim();
+        if (!item && !amount) { itemInp.focus(); return; }
+        if (existing) {
+          existing.date = date; existing.item = item; existing.amount = amount; existing.note = note;
+          showToast("지출 내역이 수정되었습니다.");
+        } else {
+          sheet.expenses.push({ id: `${sheet.label}_e_${Date.now()}`, date, item, amount, note });
+          showToast("지출 내역이 추가되었습니다.");
+        }
+        saveState();
+        renderAll();
+        closeModal();
+      };
+      document.getElementById("mSave").addEventListener("click", apply);
+      document.getElementById("mCancel").addEventListener("click", closeModal);
+    }
+
+    function openConfirmModal(title, messageHtml, onConfirm) {
+      mTitle.textContent = title;
+      mBody.innerHTML = `<p style="margin:0;line-height:1.55">${messageHtml}</p>`;
+      mFoot.innerHTML = `
+        <button type="button" class="btn" id="mCancel">취소</button>
+        <button type="button" class="btn btn-danger" id="mConfirm">확인</button>
+      `;
+      backdrop.classList.add("open");
+      document.getElementById("mCancel").addEventListener("click", closeModal);
+      document.getElementById("mConfirm").addEventListener("click", () => {
+        closeModal();
+        onConfirm();
+      });
+    }
+
+    // Export / Backup / Print / Reset / Copy Account
+    document.getElementById("copyAccountBtn").addEventListener("click", () => {
+      const txt = "352-0841-1831-93";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast("계좌번호가 복사되었습니다.")).catch(() => fallbackCopy(txt));
+      } else {
+        fallbackCopy(txt);
+      }
+    });
+    function fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); showToast("계좌번호가 복사되었습니다."); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+
+    document.getElementById("backupHtmlBtn").addEventListener("click", () => {
+      const clone = document.documentElement.cloneNode(true);
+      const dataEl = clone.querySelector("#embedded-initial-state");
+      if (dataEl) dataEl.textContent = JSON.stringify(state).replace(/<\/script>/g, "<\\/script>");
+      const htmlStr = "<!DOCTYPE html>\n" + clone.outerHTML;
+      const blob = new Blob([htmlStr], { type: "text/html;charset=utf-8" });
+      const d = new Date();
+      const stamp = `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}`;
+      triggerDownload(blob, `88회_년_회비명부_백업_${stamp}.html`);
+      showToast("데이터 포함 단일 HTML 백업을 저장했습니다.");
+    });
+
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      const all = computeAllSheets();
+      const cur = all[state.activeSheetIndex];
+      const csvEsc = v => {
+        const s = String(v == null ? "" : v);
+        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const lines = [];
+      lines.push([cur.sheet.title].map(csvEsc).join(","));
+      lines.push(["전년도 이월", cur.carry, "수입 합계", cur.totalIncome, "지출 합계", cur.totalExpense, "회비 잔액", cur.balance, "미납금 계", cur.unpaidTotal].map(csvEsc).join(","));
+      lines.push("");
+      lines.push(["구분", ...Array.from({length:12}, (_,i)=>`${i+1}월`), "납부금액", "비고", "미납금", "메모"].map(csvEsc).join(","));
+      cur.memberRows.forEach(r => {
+        lines.push([r.member.name, ...r.member.months.map(v => v || ""), r.sum, r.status, r.diff, r.member.memo || ""].map(csvEsc).join(","));
+      });
+      lines.push([cur.sheet.otherIncome.name, ...cur.sheet.otherIncome.months.map(v => v || ""), cur.otherSum, "미납금 계", cur.unpaidTotal, ""].map(csvEsc).join(","));
+      lines.push([cur.sheet.interestIncome.name, ...cur.sheet.interestIncome.months.map(v => v || ""), cur.interestSum, "", "", ""].map(csvEsc).join(","));
+      lines.push("");
+      lines.push(["[세부 지출 내역]"]);
+      lines.push(["일시", "내역", "금액", "비고"].map(csvEsc).join(","));
+      cur.sheet.expenses.forEach(e => {
+        lines.push([e.date, e.item, e.amount, e.note].map(csvEsc).join(","));
+      });
+      lines.push(["합계", "", cur.totalExpense, ""].map(csvEsc).join(","));
+      const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+      triggerDownload(blob, `88회_회비명부_${cur.sheet.label}.csv`);
+      showToast(`${cur.sheet.label} CSV 내보내기를 완료했습니다.`);
+    });
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(url); document.body.removeChild(a); }, 300);
+    }
+
+    document.getElementById("printBtn").addEventListener("click", () => window.print());
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      openConfirmModal("원본 엑셀 데이터로 복원", "현재 수정한 내용을 초기화하고 처음 불러온 <strong>엑셀 원본 데이터</strong>로 복원할까요?", () => {
+        state = deepClone(ORIGINAL_DATA);
+        saveState();
+        renderAll();
+        showToast("엑셀 원본 데이터로 복원되었습니다.");
+      });
+    });
+
+    // Controls
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      searchQuery = e.target.value;
+      renderMembersTable(computeAllSheets()[state.activeSheetIndex]);
+    });
+    document.getElementById("filterGroup").querySelectorAll(".filter-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        document.getElementById("filterGroup").querySelectorAll(".filter-chip").forEach(c => c.classList.remove("active"));
+        chip.classList.add("active");
+        statusFilter = chip.dataset.filter;
+        renderMembersTable(computeAllSheets()[state.activeSheetIndex]);
+      });
+    });
+    document.getElementById("addMemberBtn").addEventListener("click", () => {
+      openMemberModal(state.sheets[state.activeSheetIndex], null);
+    });
+    document.getElementById("addExpenseBtn").addEventListener("click", () => {
+      openExpenseModal(state.sheets[state.activeSheetIndex], null);
+    });
+
+    // Init
+    renderAll();
+  })();
+  </script>
+
+</body></html>
