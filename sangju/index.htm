@@ -1,0 +1,3222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>상주공업고등학교 크롬북 접수내역 (클라우드 연동)</title>
+  <script src="https://unpkg.com/html5-qrcode" defer></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #cbd5e1;
+      --border-strong: #334155;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --primary-soft: #dbeafe;
+      --indigo: #4338ca;
+      --indigo-hover: #3730a3;
+      --row-blue: #e8f1fb;
+      --row-blue-hover: #dce9f8;
+      --success: #047857;
+      --success-bg: #d1fae5;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --danger: #dc2626;
+      --danger-bg: #fee2e2;
+      --radius: 12px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .app-container {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    /* Header */
+    .header-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 14px;
+    }
+
+    .header-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      flex: 1;
+      min-width: 240px;
+    }
+
+    .app-badge {
+      background: var(--primary);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .cloud-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+      background: var(--warn-bg);
+      color: var(--warn);
+      border-color: #fcd34d;
+    }
+    .cloud-badge.online {
+      background: var(--success-bg);
+      color: var(--success);
+      border-color: #6ee7b7;
+    }
+    .cloud-badge.error {
+      background: var(--danger-bg);
+      color: var(--danger);
+      border-color: #fca5a5;
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #0f172a;
+      border: 1px dashed transparent;
+      border-radius: 6px;
+      padding: 2px 6px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .page-title:hover,
+    .page-title:focus {
+      background: #f8fafc;
+      border-color: #94a3b8;
+      outline: none;
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+    .btn:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+
+    .btn-indigo {
+      background: var(--indigo);
+      color: #fff;
+      border-color: var(--indigo);
+    }
+    .btn-indigo:hover { background: var(--indigo-hover); border-color: var(--indigo-hover); }
+
+    .btn-success {
+      background: #059669;
+      color: #fff;
+      border-color: #059669;
+    }
+    .btn-success:hover { background: #047857; border-color: #047857; }
+
+    .btn-danger {
+      color: var(--danger);
+      border-color: #fecaca;
+      background: #fff;
+    }
+    .btn-danger:hover { background: var(--danger-bg); }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+
+    /* Seed Banner */
+    .seed-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: #eff6ff;
+      border: 1px solid #93c5fd;
+      color: #1e3a8a;
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin-bottom: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .seed-banner.show { display: flex; }
+
+    /* Summary Bar */
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .stat-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .stat-box:hover { border-color: #94a3b8; }
+    .stat-box.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .stat-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .stat-value { font-size: 20px; font-weight: 800; color: #0f172a; }
+    .stat-box.done .stat-value { color: var(--success); }
+    .stat-box.todo .stat-value { color: var(--warn); }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .search-box {
+      position: relative;
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .search-box input {
+      width: 100%;
+      padding: 10px 36px 10px 36px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 14px;
+      font-family: inherit;
+      background: var(--surface);
+      outline: none;
+    }
+
+    .search-box input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 11px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      font-size: 15px;
+      pointer-events: none;
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 16px;
+      cursor: pointer;
+      display: none;
+      padding: 2px 6px;
+    }
+
+    .filter-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .pill.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    /* Notice / status */
+    .storage-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Desktop Spreadsheet Table */
+    .table-wrap {
+      background: var(--surface);
+      border: 2px solid var(--border-strong);
+      border-radius: 8px;
+      overflow-x: auto;
+      box-shadow: var(--shadow);
+    }
+
+    table.sheet-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 820px;
+    }
+
+    table.sheet-table thead th {
+      background: #f1f5f9;
+      color: #0f172a;
+      font-weight: 800;
+      font-size: 14px;
+      padding: 10px 8px;
+      border: 1px solid #475569;
+      text-align: center;
+      white-space: nowrap;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+
+    table.sheet-table tbody tr {
+      background: #ffffff;
+      transition: background 0.12s;
+    }
+
+    table.sheet-table tbody tr:hover { background: #f8fafc; }
+    table.sheet-table tbody tr.row-blue { background: var(--row-blue); }
+    table.sheet-table tbody tr.row-blue:hover { background: var(--row-blue-hover); }
+
+    table.sheet-table tbody td {
+      border: 1px solid #64748b;
+      padding: 8px 10px;
+      font-size: 14px;
+      vertical-align: middle;
+    }
+
+    .col-seq { width: 78px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .col-receipt { width: 148px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .col-serial {
+      width: 175px;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+    }
+    .col-symptom { text-align: left; min-width: 240px; }
+    .col-photo { width: 215px; text-align: center; }
+    .col-manage { width: 112px; text-align: center; white-space: nowrap; }
+
+    .photo-cell-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .thumb-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .thumb-item {
+      position: relative;
+      width: 52px;
+      height: 52px;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid #94a3b8;
+      background: #e2e8f0;
+      cursor: pointer;
+    }
+
+    .thumb-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .thumb-del {
+      position: absolute;
+      top: 1px;
+      right: 1px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(15, 23, 42, 0.78);
+      color: #fff;
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .btn-camera {
+      background: #eff6ff;
+      color: var(--primary);
+      border: 1px solid #93c5fd;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: inherit;
+    }
+    .btn-camera:hover { background: #dbeafe; }
+    .btn-camera.has-photo {
+      background: var(--success-bg);
+      color: var(--success);
+      border-color: #6ee7b7;
+    }
+
+    .row-actions { display: inline-flex; gap: 4px; align-items: center; }
+
+    .icon-btn {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      border-radius: 6px;
+      width: 30px;
+      height: 30px;
+      cursor: pointer;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+    .icon-btn:hover { background: #f1f5f9; }
+    .icon-btn.blue-on { background: #bfdbfe; border-color: #3b82f6; color: #1d4ed8; }
+    .icon-btn.del:hover { background: var(--danger-bg); border-color: #fca5a5; color: var(--danger); }
+
+    /* Mobile Cards */
+    .card-list { display: none; flex-direction: column; gap: 10px; }
+
+    .record-card {
+      background: var(--surface);
+      border: 1.5px solid #94a3b8;
+      border-radius: 12px;
+      padding: 13px;
+      box-shadow: var(--shadow);
+    }
+    .record-card.row-blue { background: var(--row-blue); border-color: #60a5fa; }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      padding-bottom: 7px;
+      border-bottom: 1px solid rgba(100, 116, 139, 0.25);
+    }
+
+    .card-seq-badge {
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+      padding: 2px 8px;
+    }
+
+    .status-chip {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      margin-left: auto;
+    }
+    .status-chip.done { background: var(--success-bg); color: var(--success); }
+    .status-chip.todo { background: var(--warn-bg); color: var(--warn); }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: 72px 1fr;
+      row-gap: 5px;
+      column-gap: 8px;
+      font-size: 13.5px;
+      margin-bottom: 10px;
+    }
+    .card-label { color: #475569; font-weight: 700; font-size: 12.5px; }
+    .card-val { color: #0f172a; word-break: break-all; }
+    .card-val.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; }
+
+    .card-photo-area {
+      background: rgba(255, 255, 255, 0.75);
+      border: 1px dashed #94a3b8;
+      border-radius: 9px;
+      padding: 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card-photo-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-photo-label { font-size: 12px; font-weight: 700; color: #334155; }
+    .card-photo-area .btn-camera { width: auto; padding: 7px 12px; font-size: 13px; }
+    .card-photo-area .thumb-item { width: 64px; height: 64px; }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 40px 16px;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: var(--surface);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 520px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+    }
+    .modal h2 { margin: 0 0 12px; font-size: 18px; font-weight: 800; }
+
+    .guide-box {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 12.5px;
+      color: #1e293b;
+    }
+    .guide-box h3 { margin: 0 0 6px; font-size: 13px; color: #0f172a; }
+    .guide-box ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+
+    .form-group { margin-bottom: 12px; }
+    .form-group label { display: block; font-size: 13px; font-weight: 700; color: #334155; margin-bottom: 4px; }
+    .form-group input[type="text"],
+    .form-group textarea {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    .form-group textarea { min-height: 76px; resize: vertical; }
+    .form-group textarea.mono {
+      min-height: 150px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #1e293b;
+      cursor: pointer;
+    }
+
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .serial-input-row {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+      flex-wrap: wrap;
+    }
+    .serial-input-row input[type="text"] {
+      flex: 1 1 155px;
+      min-width: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 600;
+    }
+    .serial-btn-group {
+      display: inline-flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .btn-ocr {
+      background: #4338ca;
+      color: #fff;
+      border-color: #4338ca;
+      padding: 0 11px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .btn-ocr:hover { background: #3730a3; border-color: #3730a3; }
+    .ocr-status {
+      font-size: 12px;
+      color: #475569;
+      margin-top: 6px;
+      min-height: 0;
+      line-height: 1.4;
+    }
+    .ocr-status.ok { color: var(--success); font-weight: 700; }
+    .ocr-status.err { color: var(--danger); font-weight: 600; }
+    .ocr-candidates {
+      display: none;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 7px;
+      padding: 8px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+    }
+    .ocr-candidates.show { display: flex; }
+    .ocr-cand-label {
+      width: 100%;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 1px;
+    }
+    .ocr-chip {
+      border: 1.5px solid #6366f1;
+      background: #eef2ff;
+      color: #312e81;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .ocr-chip:hover { background: #c7d2fe; }
+    @media (max-width: 460px) {
+      .serial-btn-group { width: 100%; }
+      .serial-btn-group .btn { flex: 1; padding: 8px 10px; }
+    }
+
+    /* Fullscreen 1D Red-Line Barcode Scanner Modal */
+    #scannerModal {
+      z-index: 1300;
+      padding: 0;
+      background: #000;
+    }
+    .scanner-fullscreen {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      background: #000;
+    }
+    #scannerVideo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+    #barcodeReader {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+    }
+    #barcodeReader video {
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: cover !important;
+    }
+    #barcodeReader #qr-shaded-region,
+    #barcodeReader img[alt="Info icon"] {
+      display: none !important;
+    }
+    .scanner-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+    }
+    .scanner-frame {
+      position: relative;
+      width: min(88vw, 520px);
+      height: clamp(138px, 22vh, 172px);
+      border: 1.5px solid rgba(255, 255, 255, 0.85);
+      border-radius: 8px;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.56);
+    }
+    .scanner-frame::before,
+    .scanner-frame::after {
+      content: "";
+      position: absolute;
+      left: -2px;
+      right: -2px;
+      height: 18px;
+      pointer-events: none;
+    }
+    .scanner-frame::before {
+      top: -2px;
+      border-top: 3px solid #ffffff;
+      border-left: 3px solid #ffffff;
+      border-right: 3px solid #ffffff;
+      border-top-left-radius: 8px;
+      border-top-right-radius: 8px;
+      -webkit-mask: linear-gradient(90deg, #000 24px, transparent 24px, transparent calc(100% - 24px), #000 calc(100% - 24px));
+      mask: linear-gradient(90deg, #000 24px, transparent 24px, transparent calc(100% - 24px), #000 calc(100% - 24px));
+    }
+    .scanner-frame::after {
+      bottom: -2px;
+      border-bottom: 3px solid #ffffff;
+      border-left: 3px solid #ffffff;
+      border-right: 3px solid #ffffff;
+      border-bottom-left-radius: 8px;
+      border-bottom-right-radius: 8px;
+      -webkit-mask: linear-gradient(90deg, #000 24px, transparent 24px, transparent calc(100% - 24px), #000 calc(100% - 24px));
+      mask: linear-gradient(90deg, #000 24px, transparent 24px, transparent calc(100% - 24px), #000 calc(100% - 24px));
+    }
+    .scanner-laser {
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      top: 50%;
+      height: 2.5px;
+      background: #ef4444;
+      transform: translateY(-50%);
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.95), 0 0 3px #fff;
+      animation: laserScan 1.15s ease-in-out infinite;
+    }
+    .scanner-laser.hit {
+      background: #22c55e !important;
+      height: 4px;
+      box-shadow: 0 0 16px rgba(34, 197, 94, 1), 0 0 4px #fff !important;
+      animation: none !important;
+      transform: translateY(-50%) !important;
+    }
+    .scanner-frame.hit {
+      border-color: #22c55e !important;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.56), inset 0 0 18px rgba(34, 197, 94, 0.55) !important;
+    }
+    @keyframes laserScan {
+      0%, 100% { opacity: 1; transform: translateY(-50%) scaleY(1); }
+      50% { opacity: 0.55; transform: translateY(-50%) scaleY(0.75); }
+    }
+    .focus-ring {
+      position: absolute;
+      width: 68px;
+      height: 68px;
+      border: 2px solid #facc15;
+      border-radius: 50%;
+      transform: translate(-50%, -50%) scale(1.25);
+      pointer-events: none;
+      z-index: 3;
+      opacity: 0;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    .focus-ring.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    .scanner-topbar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: calc(14px + env(safe-area-inset-top)) 16px 12px;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.68), transparent);
+    }
+    .scanner-title {
+      color: #fff;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.65);
+    }
+    .scanner-close-btn {
+      background: rgba(15, 23, 42, 0.72);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.45);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .scanner-bottom {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px calc(20px + env(safe-area-inset-bottom));
+      background: linear-gradient(to top, rgba(0,0,0,0.78), transparent);
+    }
+    .scanner-guide-text {
+      color: #ffffff;
+      font-size: 14.5px;
+      font-weight: 700;
+      text-align: center;
+      text-shadow: 0 1px 5px rgba(0,0,0,0.85);
+      margin: 0;
+    }
+    .scanner-status {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.85);
+      min-height: 16px;
+      text-align: center;
+    }
+    .scanner-controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .sc-btn {
+      background: rgba(15, 23, 42, 0.78);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.42);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+    .sc-btn.active {
+      background: #ef4444;
+      border-color: #ef4444;
+      color: #fff;
+    }
+    .zoom-group {
+      display: inline-flex;
+      gap: 4px;
+      background: rgba(15, 23, 42, 0.55);
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+    .zoom-btn {
+      background: transparent;
+      color: #e2e8f0;
+      border: none;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .zoom-btn.active {
+      background: #ffffff;
+      color: #0f172a;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.92);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 1200;
+      padding: 16px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 76vh;
+      object-fit: contain;
+      border-radius: 8px;
+      background: #0f172a;
+    }
+    .lightbox-meta { color: #e2e8f0; font-size: 13px; margin-top: 10px; text-align: center; }
+    .lightbox-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 1500;
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 780px) {
+      .app-container { padding: 10px; }
+      .header-card { padding: 13px; }
+      .page-title { font-size: 18px; }
+      .summary-grid { gap: 6px; }
+      .stat-box { flex-direction: column; align-items: flex-start; padding: 8px 10px; gap: 2px; }
+      .stat-value { font-size: 18px; }
+      .table-wrap { display: none; }
+      .card-list { display: flex; }
+      .header-actions .btn { padding: 7px 10px; font-size: 12px; }
+    }
+
+    @media print {
+      body { background: #fff !important; }
+      .app-container { max-width: 100%; padding: 0; }
+      .header-card { border: none; box-shadow: none; padding: 0 0 8px; margin-bottom: 6px; }
+      .header-actions, .toolbar, .storage-note, .summary-grid, .col-manage, .btn-camera, .thumb-del, .app-badge, .cloud-badge, .seed-banner, .card-list {
+        display: none !important;
+      }
+      .table-wrap {
+        display: block !important;
+        border: 1.5px solid #000;
+        border-radius: 0;
+        box-shadow: none;
+        overflow: visible;
+      }
+      .page-title { font-size: 20px; text-align: center; width: 100%; padding: 4px 0; }
+      .title-wrap { width: 100%; justify-content: center; }
+      table.sheet-table { min-width: 0; width: 100%; }
+      table.sheet-table thead th,
+      table.sheet-table tbody td {
+        border: 1px solid #000 !important;
+        padding: 5px 6px;
+        font-size: 11px;
+        color: #000;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      table.sheet-table tbody tr.row-blue {
+        background: #e8f1fb !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .thumb-item { width: 64px; height: 64px; border: 1px solid #666; }
+      tr { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <header class="header-card">
+      <div class="header-top">
+        <div class="title-wrap">
+          <span class="app-badge">접수·사진관리</span>
+          <button type="button" class="cloud-badge" id="cloudStatusBadge" title="클릭하여 Firebase 클라우드 설정 열기">🟡 설정 필요 (오프라인 모드)</button>
+          <h1 id="appTitle" class="page-title" contenteditable="true" spellcheck="false" title="클릭하여 제목 수정">상주공업고등학교 크롬북 접수내역</h1>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn" id="btnCloudSettings">⚙️ 클라우드 설정</button>
+          <button type="button" class="btn btn-primary" id="btnAddRow">＋ 행 추가</button>
+          <button type="button" class="btn btn-indigo" id="btnSaveHtmlWithPhotos" title="현재 내역과 첨부 사진을 모두 포함한 단일 HTML 파일로 저장">📦 사진 포함 HTML 저장</button>
+          <button type="button" class="btn btn-success" id="btnExportCsv">CSV 내보내기</button>
+          <button type="button" class="btn" id="btnImportCsv" title="CSV 파일에서 접수 내역 불러오기 (같은 접수번호·시리얼 사진 유지)">📂 CSV 불러오기</button>
+          <button type="button" class="btn" id="btnPrint">인쇄 / PDF 저장</button>
+        </div>
+      </div>
+
+      <div class="summary-grid" role="tablist" aria-label="접수 현황 요약">
+        <div class="stat-box active" data-filter="all" tabindex="0">
+          <span class="stat-label">총 건수</span>
+          <span class="stat-value" id="statTotal">0</span>
+        </div>
+        <div class="stat-box done" data-filter="done" tabindex="0">
+          <span class="stat-label">사진 첨부 완료</span>
+          <span class="stat-value" id="statDone">0</span>
+        </div>
+        <div class="stat-box todo" data-filter="todo" tabindex="0">
+          <span class="stat-label">미첨부</span>
+          <span class="stat-value" id="statTodo">0</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="seed-banner" id="seedBanner">
+      <span>클라우드(Firestore)가 비어 있습니다. 기본 접수 내역 21건을 한 번에 올릴까요?</span>
+      <button type="button" class="btn btn-primary btn-sm" id="btnSeedCloud">초기 21건 클라우드에 올리기</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="searchInput" placeholder="학교연번, 접수번호, 시리얼, 고장증상 검색..." />
+        <button type="button" class="search-clear" id="searchClear" aria-label="검색어 지우기">×</button>
+      </div>
+      <div class="filter-pills">
+        <button type="button" class="pill active" data-filter="all">전체</button>
+        <button type="button" class="pill" data-filter="done">첨부완료</button>
+        <button type="button" class="pill" data-filter="todo">미첨부</button>
+      </div>
+    </div>
+
+    <div class="storage-note">
+      <span id="storageInfo">오프라인 모드(IndexedDB)로 동작 중입니다. 실시간 공유를 하려면 [⚙️ 클라우드 설정]에서 Firebase 설정을 입력하세요.</span>
+      <span id="filteredCountText"></span>
+    </div>
+
+    <!-- Desktop Table View -->
+    <div class="table-wrap">
+      <table class="sheet-table">
+        <thead>
+          <tr>
+            <th class="col-seq">학교연번</th>
+            <th class="col-receipt">접수번호</th>
+            <th class="col-serial">시리얼</th>
+            <th class="col-symptom">고장증상</th>
+            <th class="col-photo">영수증사진첨부</th>
+            <th class="col-manage">관리</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <!-- Mobile Card View -->
+    <div class="card-list" id="cardList"></div>
+
+    <div class="empty-state" id="emptyState" style="display:none;">
+      검색 또는 필터 조건에 맞는 항목이 없습니다.
+    </div>
+  </div>
+
+  <!-- Hidden file inputs -->
+  <input type="file" id="hiddenPhotoInput" accept="image/*" capture="environment" multiple style="display:none;" />
+  <input type="file" id="hiddenCsvInput" accept=".csv,text/csv" style="display:none;" />
+
+  <!-- Add / Edit Row Modal -->
+  <div class="modal-backdrop" id="rowModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
+      <h2 id="modalHeading">접수 내역 추가</h2>
+      <form id="rowForm">
+        <input type="hidden" id="editRowId" />
+        <div class="form-group">
+          <label for="fieldSeq">학교연번</label>
+          <input type="text" id="fieldSeq" required placeholder="예: 145" />
+        </div>
+        <div class="form-group">
+          <label for="fieldReceipt">접수번호</label>
+          <input type="text" id="fieldReceipt" required placeholder="예: 261223-000195" />
+        </div>
+        <div class="form-group">
+          <label for="fieldSerial">시리얼</label>
+          <div class="serial-input-row">
+            <input type="text" id="fieldSerial" required placeholder="예: 5LGH9FGW300001A" />
+            <div class="serial-btn-group">
+              <button type="button" class="btn btn-scan" id="btnScanSerial" title="카메라로 가로 1D 바코드 스캔">📷 스캔</button>
+              <button type="button" class="btn btn-ocr" id="btnOcrSerial" title="사진으로 시리얼 글자 읽기 (OCR)">🔤 글자 읽기</button>
+            </div>
+          </div>
+          <div class="ocr-status" id="ocrStatus"></div>
+          <div class="ocr-candidates" id="ocrCandidates"></div>
+          <input type="file" id="ocrImageInput" accept="image/*" capture="environment" style="display:none;" />
+        </div>
+        <div class="form-group">
+          <label for="fieldSymptom">고장증상</label>
+          <textarea id="fieldSymptom" required placeholder="고장 증상을 입력하세요"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="checkbox-row">
+            <input type="checkbox" id="fieldBlue" />
+            연파랑 강조 표시 (#e8f1fb)
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" id="btnCancelModal">취소</button>
+          <button type="submit" class="btn btn-primary">저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Cloud Settings Modal -->
+  <div class="modal-backdrop" id="cloudModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cloudModalHeading">
+      <h2 id="cloudModalHeading">⚙️ Firebase 클라우드 실시간 연동 설정</h2>
+
+      <div class="guide-box">
+        <h3>Firebase 무료 연동 방법 (신용카드·Storage 불필요)</h3>
+        <ol>
+          <li><a href="https://console.firebase.google.com" target="_blank" rel="noopener">Firebase 콘솔</a>에서 새 프로젝트 생성 (무료 Spark 요금제).</li>
+          <li>프로젝트 개요 → <strong>웹(&lt;/&gt;) 앱 추가</strong> 후 표시되는 <code>firebaseConfig</code> 복사.</li>
+          <li>왼쪽 메뉴 <strong>Build → Firestore Database → 데이터베이스 만들기</strong>에서 <strong>테스트 모드</strong>로 시작 (Storage는 만들 필요 없음!).</li>
+          <li>복사한 <code>firebaseConfig</code>를 아래 칸에 붙여넣어 테스트하거나, 이 HTML 파일 상단의 <code>FIREBASE_CONFIG</code>에 직접 붙여넣어 저장.</li>
+          <li>설정이 들어간 HTML 파일을 <strong>Netlify Drop</strong>에 드래그 앤 드롭하면 휴대폰 ↔ PC 사진 실시간 연동 완료!</li>
+        </ol>
+      </div>
+
+      <div class="form-group">
+        <label for="firebaseConfigInput">firebaseConfig 붙여넣기 (JSON 또는 JS 코드 그대로 가능)</label>
+        <textarea id="firebaseConfigInput" class="mono" placeholder='{
+  "apiKey": "AIzaSy...",
+  "authDomain": "my-project.firebaseapp.com",
+  "projectId": "my-project",
+  "storageBucket": "my-project.appspot.com",
+  "messagingSenderId": "123456789",
+  "appId": "1:123456789:web:abcdef"
+}'></textarea>
+      </div>
+
+      <div id="cloudModalMsg" style="font-size:12.5px; color:#b45309; min-height:18px;"></div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger" id="btnResetCloudConfig">설정 초기화</button>
+        <button type="button" class="btn" id="btnCloseCloudModal">닫기</button>
+        <button type="button" class="btn btn-primary" id="btnSaveCloudConfig">저장 및 연결</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen 1D Red-Line Barcode Scanner Modal -->
+  <div class="modal-backdrop" id="scannerModal" role="dialog" aria-modal="true" aria-label="시리얼 가로 바코드 스캔">
+    <div class="scanner-fullscreen">
+      <video id="scannerVideo" playsinline autoplay muted></video>
+      <div id="barcodeReader"></div>
+      <div class="focus-ring" id="focusRing"></div>
+      <div class="scanner-overlay">
+        <div class="scanner-frame" id="scannerFrame">
+          <div class="scanner-laser"></div>
+        </div>
+      </div>
+
+      <div class="scanner-topbar">
+        <span class="scanner-title">가로 바코드 스캔 (1D)</span>
+        <button type="button" class="scanner-close-btn" id="btnCloseScanner">✕ 닫기</button>
+      </div>
+
+      <div class="scanner-bottom">
+        <p class="scanner-guide-text">가운데 빨간 선에 가로 바코드를 맞춰주세요.</p>
+        <div class="scanner-status" id="scannerStatus">카메라 준비 중...</div>
+        <div class="scanner-controls">
+          <button type="button" class="sc-btn" id="btnToggleTorch" style="display:none;">🔦 플래시</button>
+          <div class="zoom-group" id="zoomGroup" style="display:none;">
+            <button type="button" class="zoom-btn active" data-zoom="1">1x</button>
+            <button type="button" class="zoom-btn" data-zoom="1.5">1.5x</button>
+            <button type="button" class="zoom-btn" data-zoom="2">2x</button>
+          </div>
+          <button type="button" class="sc-btn" id="btnScanFromFile">🖼️ 이미지 파일로 읽기</button>
+        </div>
+      </div>
+
+      <input type="file" id="barcodeFileInput" accept="image/*" style="display:none;" />
+    </div>
+  </div>
+
+  <!-- Full-screen Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
+    <img id="lightboxImg" src="" alt="영수증 사진 확대" />
+    <div class="lightbox-meta" id="lightboxMeta"></div>
+    <div class="lightbox-actions">
+      <button type="button" class="btn" id="btnLbRetake">사진 추가/재촬영</button>
+      <button type="button" class="btn btn-danger" id="btnLbDelete">이 사진 삭제</button>
+      <button type="button" class="btn btn-primary" id="btnLbClose">닫기</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script id="embeddedSnapshot" type="application/json"></script>
+
+  <script>
+    /**
+     * =========================================================================
+     * [여기에 Firebase 설정을 붙여넣으세요]
+     * Netlify에 올리기 전에 아래 빈 값들을 Firebase 콘솔에서 복사한 값으로 바꾸면,
+     * 별도 설정 없이 모든 휴대폰과 PC에서 자동으로 실시간 클라우드 연동됩니다!
+     * =========================================================================
+     */
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyCz6tiJ9izWf4vf_Ql0NRqp2tsBADyQ5zw",
+      authDomain: "my-tax-manager-ecd48.firebaseapp.com",
+      projectId: "my-tax-manager-ecd48",
+      storageBucket: "my-tax-manager-ecd48.firebasestorage.app",
+      messagingSenderId: "537098531408",
+      appId: "1:537098531408:web:57d6491136745a6a05d755",
+      measurementId: "G-ZFXWPJMYT7"
+    };
+
+    (function () {
+      'use strict';
+
+      const DEFAULT_TITLE = '상주공업고등학교 크롬북 접수내역';
+      const LOCAL_CFG_KEY = 'sangju_firebase_config_v1';
+      const FS_COL_RECORDS = 'chromebook_records';
+      const FS_COL_META = 'chromebook_meta';
+      const FS_DOC_SETTINGS = 'settings';
+      const MAX_PHOTO_BASE64_BYTES = 600000; // Firestore 1MB 문서 한도 대비 안전 여백 (~600KB)
+
+      const DB_NAME = 'SangjuChromebookDB';
+      const DB_VERSION = 1;
+      const STORE_ROWS = 'records';
+      const STORE_META = 'meta';
+
+      const INITIAL_ROWS = [
+        { seq: '131', receiptNo: '261223-000174', serial: '5LGH9FDW201382M', symptom: '메인보드 교체 후 프로비저닝 등록 안됨', highlight: false },
+        { seq: '178', receiptNo: '261223-000175', serial: '5LGH9FGW301235F', symptom: '메인보드 교체 후 프로비저닝 등록 안됨', highlight: false },
+        { seq: '106', receiptNo: '261223-000176', serial: '5LGH9FGW300150N', symptom: '액정오른쪽 모서리 찍힘으로액정 분리됨', highlight: false },
+        { seq: '37',  receiptNo: '261223-000177', serial: '5LGH9FGW301710H', symptom: '오른쪽 모서리 찍힘 액정,키보드 케이스파손', highlight: false },
+        { seq: '26',  receiptNo: '261223-000178', serial: '5LGH9FDW200624B', symptom: '왼쪽 힌지 깨짐', highlight: false },
+        { seq: '97',  receiptNo: '261223-000179', serial: '5LGH9FDW300054A', symptom: '충전안됨  전원무', highlight: false },
+        { seq: '71',  receiptNo: '261223-000180', serial: '5LGH9FDW300040W', symptom: '간헐적으로 꺼김 증상', highlight: false },
+        { seq: '8',   receiptNo: '261223-000181', serial: '5LGH9FGW300686V', symptom: '화면터치 잘안됨', highlight: false },
+        { seq: '102', receiptNo: '261223-000182', serial: '5LGH9FGW301663V', symptom: '이전에 액정교체후 화면 안나옴', highlight: false },
+        { seq: '147', receiptNo: '261223-000183', serial: '5LGH9FGW300485T', symptom: '액정파손아님 필름 스크래치', highlight: false },
+        { seq: '119', receiptNo: '261223-000184', serial: '5LGH9FGW300643H', symptom: '액정뜯어짐아님 필림떨어짐', highlight: false },
+        { seq: '27',  receiptNo: '261223-000185', serial: '5LGH9FDW201682A', symptom: 'N,B키 이상가끔렉 화면한쪽이 어두움(화면은 이상없음)점검필요', highlight: false },
+        { seq: '10',  receiptNo: '261223-000186', serial: '5LGH9FGW300674P', symptom: '터치안됨 , 상단 풋루버 1개 없음', highlight: false },
+        { seq: '6',   receiptNo: '261223-000187', serial: '5LGH9FGW300414X', symptom: '왼쪽키 이상 (학교증상문의필요)', highlight: true },
+        { seq: '68',  receiptNo: '261223-000188', serial: '5LGH9FGW200491Z', symptom: '키보드4,5,6키눌림이상 ,아래쪽 풋루버 1개없음', highlight: true },
+        { seq: '17',  receiptNo: '261223-000189', serial: '5LGH9FGW300202D', symptom: '터치패드안됨', highlight: true },
+        { seq: '22',  receiptNo: '261223-000190', serial: '5LGH9FDW201983H', symptom: '마우스 포인터가 가끔 안보임', highlight: true },
+        { seq: '41',  receiptNo: '261223-000191', serial: '5LGH9FGW300673B', symptom: '아래 방향키 누르면 빠지려고함', highlight: true },
+        { seq: '140', receiptNo: '261223-000192', serial: '5LGH9FGW300439T', symptom: '좌우방향키 [다른 기기키이식으로 완료]', highlight: true },
+        { seq: '84',  receiptNo: '261223-000193', serial: '5LGH9FGW300077Z', symptom: '키보드 불량 ,키캡빠짐', highlight: true },
+        { seq: '143', receiptNo: '261223-000194', serial: '5LGH9FGW300450H', symptom: '키보드 불량 ,키캡빠짐, 풋루버 4개없음', highlight: true }
+      ];
+
+      // App state
+      let db = null; // IndexedDB
+      let cloudMode = false;
+      let fs = null; // Firestore SDK helpers + instance
+      let unsubRecords = null;
+      let unsubMeta = null;
+      const photoUnsubs = new Map(); // rowId -> unsubscribe
+      const photosByRow = new Map(); // rowId -> Array<{ id, dataUrl, name, savedAt }>
+
+      let records = [];
+      let currentFilter = 'all';
+      let searchQuery = '';
+      let activePhotoRowId = null;
+      let lightboxState = { rowId: null, photoIndex: -1 };
+      let toastTimer = null;
+
+      // DOM refs
+      const appTitleEl = document.getElementById('appTitle');
+      const cloudStatusBadge = document.getElementById('cloudStatusBadge');
+      const seedBanner = document.getElementById('seedBanner');
+      const tableBody = document.getElementById('tableBody');
+      const cardList = document.getElementById('cardList');
+      const emptyState = document.getElementById('emptyState');
+      const statTotal = document.getElementById('statTotal');
+      const statDone = document.getElementById('statDone');
+      const statTodo = document.getElementById('statTodo');
+      const searchInput = document.getElementById('searchInput');
+      const searchClear = document.getElementById('searchClear');
+      const filteredCountText = document.getElementById('filteredCountText');
+      const storageInfoEl = document.getElementById('storageInfo');
+      const hiddenPhotoInput = document.getElementById('hiddenPhotoInput');
+      const hiddenCsvInput = document.getElementById('hiddenCsvInput');
+      const rowModal = document.getElementById('rowModal');
+      const modalHeading = document.getElementById('modalHeading');
+      const rowForm = document.getElementById('rowForm');
+      const editRowId = document.getElementById('editRowId');
+      const fieldSeq = document.getElementById('fieldSeq');
+      const fieldReceipt = document.getElementById('fieldReceipt');
+      const fieldSerial = document.getElementById('fieldSerial');
+      const fieldSymptom = document.getElementById('fieldSymptom');
+      const fieldBlue = document.getElementById('fieldBlue');
+      const cloudModal = document.getElementById('cloudModal');
+      const firebaseConfigInput = document.getElementById('firebaseConfigInput');
+      const cloudModalMsg = document.getElementById('cloudModalMsg');
+      const lightbox = document.getElementById('lightbox');
+      const lightboxImg = document.getElementById('lightboxImg');
+      const lightboxMeta = document.getElementById('lightboxMeta');
+      const toastEl = document.getElementById('toast');
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
+      }
+
+      function setCloudBadge(state, text) {
+        cloudStatusBadge.classList.remove('online', 'error');
+        if (state === 'online') cloudStatusBadge.classList.add('online');
+        else if (state === 'error') cloudStatusBadge.classList.add('error');
+        cloudStatusBadge.textContent = text;
+      }
+
+      function isValidConfig(cfg) {
+        return !!(
+          cfg &&
+          typeof cfg === 'object' &&
+          typeof cfg.apiKey === 'string' && cfg.apiKey.trim().length > 5 &&
+          typeof cfg.projectId === 'string' && cfg.projectId.trim().length > 1
+        );
+      }
+
+      function getActiveConfig() {
+        try {
+          const saved = localStorage.getItem(LOCAL_CFG_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (isValidConfig(parsed)) return parsed;
+          }
+        } catch (_) {}
+        if (isValidConfig(FIREBASE_CONFIG)) return FIREBASE_CONFIG;
+        return null;
+      }
+
+      // Flexible parser for pasted firebaseConfig JSON or JS snippet
+      function parseConfigSnippet(raw) {
+        const text = String(raw || '').trim();
+        if (!text) return null;
+        try {
+          const direct = JSON.parse(text);
+          if (isValidConfig(direct)) return direct;
+        } catch (_) {}
+
+        const start = text.indexOf('{');
+        const end = text.lastIndexOf('}');
+        if (start === -1 || end <= start) return null;
+        const objText = text.slice(start, end + 1);
+
+        try {
+          const jsonified = objText
+            .replace(/\/\/.*$/gm, '')
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .replace(/([{,]\s*)([A-Za-z0-9_]+)\s*:/g, '$1"$2":')
+            .replace(/'/g, '"')
+            .replace(/,\s*([}\]])/g, '$1');
+          const parsed = JSON.parse(jsonified);
+          if (isValidConfig(parsed)) return parsed;
+        } catch (_) {}
+        return null;
+      }
+
+      // Cleanup Firestore listeners
+      function teardownCloudListeners() {
+        if (typeof unsubRecords === 'function') { unsubRecords(); unsubRecords = null; }
+        if (typeof unsubMeta === 'function') { unsubMeta(); unsubMeta = null; }
+        for (const fn of photoUnsubs.values()) {
+          try { fn(); } catch (_) {}
+        }
+        photoUnsubs.clear();
+        photosByRow.clear();
+      }
+
+      // Dynamic Firebase Modular SDK loader + Firestore real-time binding
+      async function connectCloud(config) {
+        teardownCloudListeners();
+        setCloudBadge('offline', '🟡 클라우드 연결 중...');
+        seedBanner.classList.remove('show');
+
+        try {
+          const appMod = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js');
+          const fsMod = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js');
+
+          const appName = 'sangju_app_' + config.projectId;
+          const existing = appMod.getApps().find((a) => a.name === appName);
+          const firebaseApp = existing || appMod.initializeApp(config, appName);
+          const firestore = fsMod.getFirestore(firebaseApp);
+
+          fs = {
+            db: firestore,
+            collection: fsMod.collection,
+            doc: fsMod.doc,
+            onSnapshot: fsMod.onSnapshot,
+            setDoc: fsMod.setDoc,
+            deleteDoc: fsMod.deleteDoc,
+            writeBatch: fsMod.writeBatch,
+            getDocs: fsMod.getDocs,
+            getDoc: fsMod.getDoc
+          };
+
+          cloudMode = true;
+          setCloudBadge('online', '🟢 클라우드 실시간 연동됨');
+          storageInfoEl.textContent = `Firebase Firestore(${config.projectId}) 실시간 동기화 중 · 사진은 최대 1024px(600KB 이하)로 자동 압축됩니다.`;
+
+          // Meta listener (title)
+          unsubMeta = fs.onSnapshot(
+            fs.doc(fs.db, FS_COL_META, FS_DOC_SETTINGS),
+            (snap) => {
+              if (snap.exists()) {
+                const data = snap.data();
+                if (data && typeof data.title === 'string' && data.title.trim()) {
+                  if (document.activeElement !== appTitleEl) {
+                    appTitleEl.textContent = data.title;
+                    document.title = data.title;
+                  }
+                }
+              }
+            },
+            (err) => {
+              console.error('Meta snapshot error:', err);
+              setCloudBadge('error', '🔴 연결 오류');
+              showToast('Firestore 권한 또는 설정을 확인하세요.');
+            }
+          );
+
+          // Records listener
+          unsubRecords = fs.onSnapshot(
+            fs.collection(fs.db, FS_COL_RECORDS),
+            (snapshot) => {
+              const activeIds = new Set();
+              const nextRecords = [];
+
+              snapshot.forEach((docSnap) => {
+                const d = docSnap.data() || {};
+                const id = docSnap.id;
+                activeIds.add(id);
+                nextRecords.push({
+                  id,
+                  order: typeof d.order === 'number' ? d.order : 0,
+                  seq: String(d.seq ?? ''),
+                  receiptNo: String(d.receiptNo ?? ''),
+                  serial: String(d.serial ?? ''),
+                  symptom: String(d.symptom ?? ''),
+                  highlight: Boolean(d.highlight),
+                  photos: photosByRow.get(id) || []
+                });
+
+                // Attach real-time listener for this row's photos subcollection
+                if (!photoUnsubs.has(id)) {
+                  const pUnsub = fs.onSnapshot(
+                    fs.collection(fs.db, FS_COL_RECORDS, id, 'photos'),
+                    (pSnap) => {
+                      const list = [];
+                      pSnap.forEach((pd) => {
+                        const pdData = pd.data() || {};
+                        if (typeof pdData.dataUrl === 'string') {
+                          list.push({
+                            id: pd.id,
+                            dataUrl: pdData.dataUrl,
+                            name: pdData.name || 'receipt.jpg',
+                            savedAt: pdData.savedAt || ''
+                          });
+                        }
+                      });
+                      list.sort((a, b) => String(a.savedAt).localeCompare(String(b.savedAt)));
+                      photosByRow.set(id, list);
+                      const rec = records.find((r) => r.id === id);
+                      if (rec) rec.photos = list;
+                      render();
+                      if (lightbox.classList.contains('open') && lightboxState.rowId === id) {
+                        if (list[lightboxState.photoIndex]) {
+                          openLightbox(id, lightboxState.photoIndex);
+                        } else {
+                          closeLightbox();
+                        }
+                      }
+                    },
+                    (pErr) => console.warn('Photo subcollection error:', pErr)
+                  );
+                  photoUnsubs.set(id, pUnsub);
+                }
+              });
+
+              // Detach removed rows
+              for (const [rowId, unsub] of photoUnsubs.entries()) {
+                if (!activeIds.has(rowId)) {
+                  try { unsub(); } catch (_) {}
+                  photoUnsubs.delete(rowId);
+                  photosByRow.delete(rowId);
+                }
+              }
+
+              records = nextRecords.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+              seedBanner.classList.toggle('show', records.length === 0);
+              render();
+            },
+            (err) => {
+              console.error('Records snapshot error:', err);
+              setCloudBadge('error', '🔴 연결 오류 (규칙/네트워크 확인)');
+              storageInfoEl.textContent = 'Firestore 연결 실패: ' + (err.message || err.code || '오류');
+              showToast('클라우드 연결 오류: 테스트 모드 규칙을 확인하세요.');
+            }
+          );
+
+          return true;
+        } catch (err) {
+          console.error('Firebase init failed:', err);
+          cloudMode = false;
+          fs = null;
+          setCloudBadge('error', '🔴 연결 오류 (오프라인 모드)');
+          storageInfoEl.textContent = 'Firebase 초기화 실패: ' + (err.message || err);
+          return false;
+        }
+      }
+
+      // Embedded Snapshot reader
+      function readEmbeddedSnapshot() {
+        const el = document.getElementById('embeddedSnapshot');
+        if (!el) return null;
+        const raw = (el.textContent || '').trim();
+        if (!raw) return null;
+        try {
+          const parsed = JSON.parse(raw);
+          if (!parsed || !Array.isArray(parsed.records)) return null;
+          return {
+            title: typeof parsed.title === 'string' && parsed.title.trim()
+              ? parsed.title.trim()
+              : DEFAULT_TITLE,
+            exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : null,
+            records: parsed.records.map((r, idx) => ({
+              id: r.id ? String(r.id) : 'row_' + String(idx + 1).padStart(3, '0'),
+              order: typeof r.order === 'number' ? r.order : idx,
+              seq: String(r.seq ?? ''),
+              receiptNo: String(r.receiptNo ?? ''),
+              serial: String(r.serial ?? ''),
+              symptom: String(r.symptom ?? ''),
+              highlight: Boolean(r.highlight),
+              photos: Array.isArray(r.photos)
+                ? r.photos.filter((p) => p && typeof p.dataUrl === 'string')
+                : []
+            })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+          };
+        } catch (err) {
+          console.warn('Invalid embeddedSnapshot JSON:', err);
+          return null;
+        }
+      }
+
+      // IndexedDB Helpers (Offline fallback)
+      function openDB() {
+        return new Promise((resolve, reject) => {
+          if (!window.indexedDB) { reject(new Error('IndexedDB not supported')); return; }
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const database = e.target.result;
+            if (!database.objectStoreNames.contains(STORE_ROWS)) database.createObjectStore(STORE_ROWS, { keyPath: 'id' });
+            if (!database.objectStoreNames.contains(STORE_META)) database.createObjectStore(STORE_META, { keyPath: 'key' });
+          };
+          req.onsuccess = (e) => resolve(e.target.result);
+          req.onerror = (e) => reject(e.target.error);
+        });
+      }
+
+      function dbGetAll(storeName) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function dbPut(storeName, item) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readwrite');
+          const req = tx.objectStore(storeName).put(item);
+          req.onsuccess = () => resolve();
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function dbDelete(storeName, key) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readwrite');
+          const req = tx.objectStore(storeName).delete(key);
+          req.onsuccess = () => resolve();
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function dbGet(storeName, key) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function dbReplaceAll(newTitle, newRecords, timestampIso) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_ROWS, STORE_META], 'readwrite');
+          const rowStore = tx.objectStore(STORE_ROWS);
+          const metaStore = tx.objectStore(STORE_META);
+          rowStore.clear();
+          for (const rec of newRecords) rowStore.put(rec);
+          metaStore.put({ key: 'appTitle', value: newTitle });
+          if (timestampIso) metaStore.put({ key: 'lastUpdatedAt', value: timestampIso });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      }
+
+      async function touchUpdatedAt() {
+        if (!db) return;
+        try { await dbPut(STORE_META, { key: 'lastUpdatedAt', value: new Date().toISOString() }); } catch (_) {}
+      }
+
+      function makeDefaultRows() {
+        return INITIAL_ROWS.map((r, idx) => ({
+          id: 'row_' + String(idx + 1).padStart(3, '0'),
+          order: idx,
+          seq: r.seq,
+          receiptNo: r.receiptNo,
+          serial: r.serial,
+          symptom: r.symptom,
+          highlight: r.highlight,
+          photos: []
+        }));
+      }
+
+      // Unified persistence helpers (Cloud or Offline IndexedDB)
+      async function saveRecordMeta(rec) {
+        if (cloudMode && fs) {
+          await fs.setDoc(fs.doc(fs.db, FS_COL_RECORDS, rec.id), {
+            order: typeof rec.order === 'number' ? rec.order : 0,
+            seq: String(rec.seq ?? ''),
+            receiptNo: String(rec.receiptNo ?? ''),
+            serial: String(rec.serial ?? ''),
+            symptom: String(rec.symptom ?? ''),
+            highlight: Boolean(rec.highlight),
+            updatedAt: new Date().toISOString()
+          });
+        } else if (db) {
+          await dbPut(STORE_ROWS, rec);
+          await touchUpdatedAt();
+        }
+      }
+
+      async function deleteRecordEverywhere(rowId) {
+        if (cloudMode && fs) {
+          const pSnap = await fs.getDocs(fs.collection(fs.db, FS_COL_RECORDS, rowId, 'photos'));
+          const batch = fs.writeBatch(fs.db);
+          pSnap.forEach((pd) => batch.delete(pd.ref));
+          batch.delete(fs.doc(fs.db, FS_COL_RECORDS, rowId));
+          await batch.commit();
+        } else if (db) {
+          await dbDelete(STORE_ROWS, rowId);
+          await touchUpdatedAt();
+        }
+      }
+
+      async function addPhotoToRow(rec, photoObj) {
+        if (cloudMode && fs) {
+          const photoId = photoObj.id || ('p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+          await fs.setDoc(fs.doc(fs.db, FS_COL_RECORDS, rec.id, 'photos', photoId), {
+            dataUrl: photoObj.dataUrl,
+            name: photoObj.name || 'receipt.jpg',
+            savedAt: photoObj.savedAt || new Date().toISOString()
+          });
+        } else {
+          if (!rec.photos) rec.photos = [];
+          rec.photos.push(photoObj);
+          if (db) {
+            await dbPut(STORE_ROWS, rec);
+            await touchUpdatedAt();
+          }
+        }
+      }
+
+      async function deletePhotoFromRow(rec, idx) {
+        const target = rec.photos && rec.photos[idx];
+        if (!target) return;
+        if (cloudMode && fs && target.id) {
+          await fs.deleteDoc(fs.doc(fs.db, FS_COL_RECORDS, rec.id, 'photos', target.id));
+        } else {
+          rec.photos.splice(idx, 1);
+          if (db) {
+            await dbPut(STORE_ROWS, rec);
+            await touchUpdatedAt();
+          }
+        }
+      }
+
+      async function seedInitialRowsToCloud() {
+        if (!cloudMode || !fs) return;
+        const defaults = makeDefaultRows();
+        const nowIso = new Date().toISOString();
+        const batch = fs.writeBatch(fs.db);
+        for (const r of defaults) {
+          batch.set(fs.doc(fs.db, FS_COL_RECORDS, r.id), {
+            order: r.order,
+            seq: r.seq,
+            receiptNo: r.receiptNo,
+            serial: r.serial,
+            symptom: r.symptom,
+            highlight: r.highlight,
+            updatedAt: nowIso
+          });
+        }
+        batch.set(fs.doc(fs.db, FS_COL_META, FS_DOC_SETTINGS), {
+          title: appTitleEl.textContent.trim() || DEFAULT_TITLE,
+          updatedAt: nowIso
+        });
+        await batch.commit();
+        showToast('초기 21건이 클라우드에 저장되었습니다!');
+      }
+
+      async function loadOfflineData() {
+        const snapshot = readEmbeddedSnapshot();
+        const snapTime = snapshot && snapshot.exportedAt ? Date.parse(snapshot.exportedAt) : NaN;
+
+        try {
+          db = await openDB();
+          const [savedTitleMeta, savedUpdatedMeta, savedRows] = await Promise.all([
+            dbGet(STORE_META, 'appTitle'),
+            dbGet(STORE_META, 'lastUpdatedAt'),
+            dbGetAll(STORE_ROWS)
+          ]);
+          const dbTime = savedUpdatedMeta && savedUpdatedMeta.value ? Date.parse(savedUpdatedMeta.value) : NaN;
+          const shouldUseSnapshot =
+            snapshot &&
+            (savedRows.length === 0 ||
+              (!Number.isNaN(snapTime) && (Number.isNaN(dbTime) || snapTime > dbTime)));
+
+          if (shouldUseSnapshot) {
+            records = snapshot.records;
+            appTitleEl.textContent = snapshot.title;
+            document.title = snapshot.title;
+            await dbReplaceAll(snapshot.title, snapshot.records, snapshot.exportedAt || new Date().toISOString());
+            const pCnt = records.reduce((s, r) => s + r.photos.length, 0);
+            storageInfoEl.textContent = `파일 내장 스냅샷 불러옴 (${records.length}건, 사진 ${pCnt}장) · 오프라인 저장됨`;
+          } else if (savedRows.length > 0) {
+            if (savedTitleMeta && savedTitleMeta.value) {
+              appTitleEl.textContent = savedTitleMeta.value;
+              document.title = savedTitleMeta.value;
+            }
+            records = savedRows.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+          } else {
+            records = makeDefaultRows();
+            await dbReplaceAll(DEFAULT_TITLE, records, new Date().toISOString());
+          }
+        } catch (err) {
+          console.warn('IndexedDB unavailable:', err);
+          if (snapshot) {
+            records = snapshot.records;
+            appTitleEl.textContent = snapshot.title;
+            document.title = snapshot.title;
+          } else {
+            records = makeDefaultRows();
+          }
+        }
+        render();
+      }
+
+      async function initApp() {
+        const cfg = getActiveConfig();
+        if (cfg) {
+          const ok = await connectCloud(cfg);
+          if (!ok) await loadOfflineData();
+        } else {
+          setCloudBadge('offline', '🟡 설정 필요 (오프라인 모드)');
+          await loadOfflineData();
+        }
+      }
+
+      // Escape HTML
+      function esc(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function getFilteredRecords() {
+        const q = searchQuery.trim().toLowerCase();
+        return records.filter((rec) => {
+          const hasPhotos = Array.isArray(rec.photos) && rec.photos.length > 0;
+          if (currentFilter === 'done' && !hasPhotos) return false;
+          if (currentFilter === 'todo' && hasPhotos) return false;
+          if (!q) return true;
+          return (
+            String(rec.seq ?? '').toLowerCase().includes(q) ||
+            String(rec.receiptNo ?? '').toLowerCase().includes(q) ||
+            String(rec.serial ?? '').toLowerCase().includes(q) ||
+            String(rec.symptom ?? '').toLowerCase().includes(q)
+          );
+        });
+      }
+
+      function updateSummary(filteredLen) {
+        const total = records.length;
+        const done = records.filter((r) => r.photos && r.photos.length > 0).length;
+        const todo = total - done;
+        statTotal.textContent = total;
+        statDone.textContent = done;
+        statTodo.textContent = todo;
+
+        document.querySelectorAll('.stat-box').forEach((el) => {
+          el.classList.toggle('active', el.dataset.filter === currentFilter);
+        });
+        document.querySelectorAll('.pill').forEach((el) => {
+          el.classList.toggle('active', el.dataset.filter === currentFilter);
+        });
+
+        filteredCountText.textContent =
+          filteredLen === total ? '' : `표시 중: ${filteredLen} / ${total}건`;
+      }
+
+      function buildThumbStripHtml(rec) {
+        if (!rec.photos || rec.photos.length === 0) return '';
+        const items = rec.photos.map((p, idx) => `
+          <div class="thumb-item" data-action="view-photo" data-id="${esc(rec.id)}" data-idx="${idx}" title="클릭하여 크게 보기">
+            <img src="${p.dataUrl}" alt="영수증 사진 ${idx + 1}" />
+            <button type="button" class="thumb-del" data-action="del-photo" data-id="${esc(rec.id)}" data-idx="${idx}" title="사진 삭제">×</button>
+          </div>
+        `).join('');
+        return `<div class="thumb-strip">${items}</div>`;
+      }
+
+      function render() {
+        const filtered = getFilteredRecords();
+        updateSummary(filtered.length);
+
+        if (filtered.length === 0) {
+          tableBody.innerHTML = '';
+          cardList.innerHTML = '';
+          emptyState.style.display = records.length === 0 && cloudMode ? 'none' : 'block';
+          return;
+        }
+        emptyState.style.display = 'none';
+
+        tableBody.innerHTML = filtered.map((rec) => {
+          const pCount = rec.photos ? rec.photos.length : 0;
+          const btnClass = pCount > 0 ? 'btn-camera has-photo' : 'btn-camera';
+          const btnLabel = pCount > 0 ? `📷 추가 (${pCount})` : '📷 사진 촬영/첨부';
+          return `
+            <tr class="${rec.highlight ? 'row-blue' : ''}" data-id="${esc(rec.id)}">
+              <td class="col-seq">${esc(rec.seq)}</td>
+              <td class="col-receipt">${esc(rec.receiptNo)}</td>
+              <td class="col-serial">${esc(rec.serial)}</td>
+              <td class="col-symptom">${esc(rec.symptom)}</td>
+              <td class="col-photo">
+                <div class="photo-cell-inner">
+                  ${buildThumbStripHtml(rec)}
+                  <button type="button" class="${btnClass}" data-action="add-photo" data-id="${esc(rec.id)}">${btnLabel}</button>
+                </div>
+              </td>
+              <td class="col-manage">
+                <div class="row-actions">
+                  <button type="button" class="icon-btn ${rec.highlight ? 'blue-on' : ''}" data-action="toggle-blue" data-id="${esc(rec.id)}" title="연파랑 강조 토글">■</button>
+                  <button type="button" class="icon-btn" data-action="edit-row" data-id="${esc(rec.id)}" title="수정">✎</button>
+                  <button type="button" class="icon-btn del" data-action="delete-row" data-id="${esc(rec.id)}" title="삭제">🗑</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        cardList.innerHTML = filtered.map((rec) => {
+          const pCount = rec.photos ? rec.photos.length : 0;
+          const btnClass = pCount > 0 ? 'btn-camera has-photo' : 'btn-camera';
+          const btnLabel = pCount > 0 ? `📷 사진 추가 (${pCount})` : '📷 사진 촬영/첨부';
+          return `
+            <div class="record-card ${rec.highlight ? 'row-blue' : ''}" data-id="${esc(rec.id)}">
+              <div class="card-head">
+                <span class="card-seq-badge">연번 ${esc(rec.seq)}</span>
+                <span class="status-chip ${pCount > 0 ? 'done' : 'todo'}">${pCount > 0 ? `첨부완료 (${pCount}장)` : '미첨부'}</span>
+                <div class="row-actions">
+                  <button type="button" class="icon-btn ${rec.highlight ? 'blue-on' : ''}" data-action="toggle-blue" data-id="${esc(rec.id)}" title="연파랑 강조 토글">■</button>
+                  <button type="button" class="icon-btn" data-action="edit-row" data-id="${esc(rec.id)}" title="수정">✎</button>
+                  <button type="button" class="icon-btn del" data-action="delete-row" data-id="${esc(rec.id)}" title="삭제">🗑</button>
+                </div>
+              </div>
+              <div class="card-grid">
+                <div class="card-label">접수번호</div>
+                <div class="card-val">${esc(rec.receiptNo)}</div>
+                <div class="card-label">시리얼</div>
+                <div class="card-val mono">${esc(rec.serial)}</div>
+                <div class="card-label">고장증상</div>
+                <div class="card-val">${esc(rec.symptom)}</div>
+              </div>
+              <div class="card-photo-area">
+                <div class="card-photo-top">
+                  <span class="card-photo-label">영수증사진첨부</span>
+                  <button type="button" class="${btnClass}" data-action="add-photo" data-id="${esc(rec.id)}">${btnLabel}</button>
+                </div>
+                ${buildThumbStripHtml(rec)}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Image compression (max 1024px, JPEG ~0.72, guaranteed under ~600KB base64 for Firestore 1MB limit)
+      function compressImageFile(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('파일을 읽을 수 없습니다.'));
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('이미지를 불러올 수 없습니다.'));
+            img.onload = () => {
+              const attempts = [
+                { maxDim: 1024, quality: 0.72 },
+                { maxDim: 1024, quality: 0.6 },
+                { maxDim: 860, quality: 0.55 },
+                { maxDim: 720, quality: 0.5 }
+              ];
+              let dataUrl = '';
+              for (const step of attempts) {
+                let { width, height } = img;
+                if (width > step.maxDim || height > step.maxDim) {
+                  if (width >= height) {
+                    height = Math.round((height * step.maxDim) / width);
+                    width = step.maxDim;
+                  } else {
+                    width = Math.round((width * step.maxDim) / height);
+                    height = step.maxDim;
+                  }
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, width, height);
+                ctx.drawImage(img, 0, 0, width, height);
+                dataUrl = canvas.toDataURL('image/jpeg', step.quality);
+                if (dataUrl.length <= MAX_PHOTO_BASE64_BYTES) break;
+              }
+              resolve({
+                id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+                dataUrl,
+                name: file.name || 'receipt.jpg',
+                savedAt: new Date().toISOString()
+              });
+            };
+            img.src = ev.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // Photo picker
+      function triggerPhotoInput(rowId) {
+        activePhotoRowId = rowId;
+        hiddenPhotoInput.value = '';
+        hiddenPhotoInput.click();
+      }
+
+      hiddenPhotoInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length || !activePhotoRowId) return;
+        const rec = records.find((r) => r.id === activePhotoRowId);
+        if (!rec) return;
+
+        showToast(cloudMode ? '사진 압축 및 클라우드 업로드 중...' : '사진 압축 및 저장 중...');
+        let added = 0;
+        for (const f of files) {
+          try {
+            const compressed = await compressImageFile(f);
+            await addPhotoToRow(rec, compressed);
+            added++;
+          } catch (err) {
+            console.error(err);
+          }
+        }
+        if (added > 0) {
+          if (!cloudMode) render();
+          showToast(cloudMode ? `사진 ${added}장 실시간 업로드 완료!` : `사진 ${added}장이 저장되었습니다.`);
+          if (!cloudMode && lightbox.classList.contains('open') && lightboxState.rowId === rec.id) {
+            openLightbox(rec.id, rec.photos.length - 1);
+          }
+        } else {
+          showToast('사진 저장에 실패했습니다.');
+        }
+      });
+
+      // Lightbox
+      function openLightbox(rowId, idx) {
+        const rec = records.find((r) => r.id === rowId);
+        if (!rec || !rec.photos || !rec.photos[idx]) return;
+        lightboxState = { rowId, photoIndex: idx };
+        const p = rec.photos[idx];
+        lightboxImg.src = p.dataUrl;
+        const dateStr = p.savedAt ? new Date(p.savedAt).toLocaleString('ko-KR') : '';
+        lightboxMeta.textContent = `연번 ${rec.seq} | ${rec.receiptNo} | ${rec.serial} (${idx + 1}/${rec.photos.length}) ${dateStr}`;
+        lightbox.classList.add('open');
+      }
+
+      function closeLightbox() {
+        lightbox.classList.remove('open');
+        lightboxImg.src = '';
+        lightboxState = { rowId: null, photoIndex: -1 };
+      }
+
+      document.getElementById('btnLbClose').addEventListener('click', closeLightbox);
+      lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeLightbox(); });
+      document.getElementById('btnLbRetake').addEventListener('click', () => {
+        if (lightboxState.rowId) triggerPhotoInput(lightboxState.rowId);
+      });
+      document.getElementById('btnLbDelete').addEventListener('click', async () => {
+        const { rowId, photoIndex } = lightboxState;
+        if (!rowId || photoIndex < 0) return;
+        const rec = records.find((r) => r.id === rowId);
+        if (!rec || !confirm('이 영수증 사진을 삭제할까요?')) return;
+        await deletePhotoFromRow(rec, photoIndex);
+        if (!cloudMode) render();
+        closeLightbox();
+        showToast('사진이 삭제되었습니다.');
+      });
+
+      // Seed button
+      document.getElementById('btnSeedCloud').addEventListener('click', async () => {
+        try {
+          await seedInitialRowsToCloud();
+        } catch (err) {
+          console.error(err);
+          alert('초기 데이터 업로드 실패: ' + (err.message || err));
+        }
+      });
+
+      // Cloud Settings Modal
+      function openCloudModal() {
+        cloudModalMsg.textContent = '';
+        const cfg = getActiveConfig();
+        firebaseConfigInput.value = cfg ? JSON.stringify(cfg, null, 2) : '';
+        cloudModal.classList.add('open');
+      }
+      function closeCloudModal() { cloudModal.classList.remove('open'); }
+
+      cloudStatusBadge.addEventListener('click', openCloudModal);
+      document.getElementById('btnCloudSettings').addEventListener('click', openCloudModal);
+      document.getElementById('btnCloseCloudModal').addEventListener('click', closeCloudModal);
+      cloudModal.addEventListener('click', (e) => { if (e.target === cloudModal) closeCloudModal(); });
+
+      document.getElementById('btnSaveCloudConfig').addEventListener('click', async () => {
+        const parsed = parseConfigSnippet(firebaseConfigInput.value);
+        if (!parsed) {
+          cloudModalMsg.textContent = 'apiKey와 projectId가 포함된 올바른 firebaseConfig를 붙여넣어 주세요.';
+          return;
+        }
+        try { localStorage.setItem(LOCAL_CFG_KEY, JSON.stringify(parsed)); } catch (_) {}
+        cloudModalMsg.style.color = '#047857';
+        cloudModalMsg.textContent = '연결 시도 중...';
+        const ok = await connectCloud(parsed);
+        if (ok) {
+          closeCloudModal();
+          showToast('클라우드 실시간 연동이 시작되었습니다!');
+        } else {
+          cloudModalMsg.style.color = '#dc2626';
+          cloudModalMsg.textContent = '연결에 실패했습니다. 설정 값과 네트워크를 확인하세요.';
+        }
+      });
+
+      document.getElementById('btnResetCloudConfig').addEventListener('click', async () => {
+        if (!confirm('저장된 클라우드 설정을 지우고 오프라인 모드로 전환할까요?')) return;
+        try { localStorage.removeItem(LOCAL_CFG_KEY); } catch (_) {}
+        teardownCloudListeners();
+        cloudMode = false;
+        fs = null;
+        seedBanner.classList.remove('show');
+        setCloudBadge('offline', '🟡 설정 필요 (오프라인 모드)');
+        storageInfoEl.textContent = '오프라인 모드(IndexedDB)로 동작 중입니다.';
+        closeCloudModal();
+        await loadOfflineData();
+      });
+
+      // Row Modal
+      function openRowModal(rec = null) {
+        if (rec) {
+          modalHeading.textContent = '접수 내역 수정';
+          editRowId.value = rec.id;
+          fieldSeq.value = rec.seq;
+          fieldReceipt.value = rec.receiptNo;
+          fieldSerial.value = rec.serial;
+          fieldSymptom.value = rec.symptom;
+          fieldBlue.checked = !!rec.highlight;
+        } else {
+          modalHeading.textContent = '접수 내역 추가';
+          editRowId.value = '';
+          fieldSeq.value = '';
+          fieldReceipt.value = '';
+          fieldSerial.value = '';
+          fieldSymptom.value = '';
+          fieldBlue.checked = false;
+        }
+        resetOcrUi();
+        rowModal.classList.add('open');
+        setTimeout(() => fieldSeq.focus(), 50);
+      }
+
+      function closeRowModal() { rowModal.classList.remove('open'); }
+      document.getElementById('btnAddRow').addEventListener('click', () => openRowModal(null));
+      document.getElementById('btnCancelModal').addEventListener('click', closeRowModal);
+      rowModal.addEventListener('click', (e) => { if (e.target === rowModal) closeRowModal(); });
+
+      rowForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = editRowId.value;
+        const payload = {
+          seq: fieldSeq.value.trim(),
+          receiptNo: fieldReceipt.value.trim(),
+          serial: fieldSerial.value.trim(),
+          symptom: fieldSymptom.value.trim(),
+          highlight: fieldBlue.checked
+        };
+        try {
+          if (id) {
+            const rec = records.find((r) => r.id === id);
+            if (rec) {
+              Object.assign(rec, payload);
+              await saveRecordMeta(rec);
+              showToast('내역이 수정되었습니다.');
+            }
+          } else {
+            const maxOrder = records.reduce((m, r) => Math.max(m, r.order ?? 0), -1);
+            const newRec = {
+              id: 'row_' + Date.now(),
+              order: maxOrder + 1,
+              ...payload,
+              photos: []
+            };
+            if (!cloudMode) records.push(newRec);
+            await saveRecordMeta(newRec);
+            showToast('새 내역이 추가되었습니다.');
+          }
+          closeRowModal();
+          if (!cloudMode) render();
+        } catch (err) {
+          alert('저장 실패: ' + (err.message || err));
+        }
+      });
+
+      // Table & Card delegated actions
+      async function handleActionClick(e) {
+        const el = e.target.closest('[data-action]');
+        if (!el) return;
+        const action = el.dataset.action;
+        const id = el.dataset.id;
+
+        if (action === 'add-photo') {
+          triggerPhotoInput(id);
+        } else if (action === 'view-photo') {
+          openLightbox(id, Number(el.dataset.idx));
+        } else if (action === 'del-photo') {
+          e.stopPropagation();
+          const rec = records.find((r) => r.id === id);
+          if (rec && confirm('이 영수증 사진을 삭제할까요?')) {
+            await deletePhotoFromRow(rec, Number(el.dataset.idx));
+            if (!cloudMode) render();
+            showToast('사진이 삭제되었습니다.');
+          }
+        } else if (action === 'toggle-blue') {
+          const rec = records.find((r) => r.id === id);
+          if (rec) {
+            rec.highlight = !rec.highlight;
+            await saveRecordMeta(rec);
+            if (!cloudMode) render();
+          }
+        } else if (action === 'edit-row') {
+          const rec = records.find((r) => r.id === id);
+          if (rec) openRowModal(rec);
+        } else if (action === 'delete-row') {
+          const rec = records.find((r) => r.id === id);
+          if (rec && confirm(`연번 ${rec.seq} (${rec.receiptNo}) 항목을 삭제할까요?`)) {
+            if (!cloudMode) records = records.filter((r) => r.id !== id);
+            await deleteRecordEverywhere(id);
+            if (!cloudMode) render();
+            showToast('항목이 삭제되었습니다.');
+          }
+        }
+      }
+
+      tableBody.addEventListener('click', handleActionClick);
+      cardList.addEventListener('click', handleActionClick);
+
+      // Filters & Search
+      function setFilter(f) { currentFilter = f; render(); }
+      document.querySelectorAll('.stat-box, .pill').forEach((el) => {
+        el.addEventListener('click', () => setFilter(el.dataset.filter));
+      });
+      searchInput.addEventListener('input', () => {
+        searchQuery = searchInput.value;
+        searchClear.style.display = searchQuery ? 'block' : 'none';
+        render();
+      });
+      searchClear.addEventListener('click', () => {
+        searchInput.value = '';
+        searchQuery = '';
+        searchClear.style.display = 'none';
+        render();
+      });
+
+      // Editable Title persistence
+      appTitleEl.addEventListener('blur', async () => {
+        const val = appTitleEl.textContent.trim() || DEFAULT_TITLE;
+        appTitleEl.textContent = val;
+        document.title = val;
+        if (cloudMode && fs) {
+          try {
+            await fs.setDoc(fs.doc(fs.db, FS_COL_META, FS_DOC_SETTINGS), {
+              title: val,
+              updatedAt: new Date().toISOString()
+            });
+          } catch (_) {}
+        } else if (db) {
+          try {
+            await dbPut(STORE_META, { key: 'appTitle', value: val });
+            await touchUpdatedAt();
+          } catch (_) {}
+        }
+      });
+      appTitleEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); appTitleEl.blur(); }
+      });
+
+      // Self-contained HTML Snapshot Export
+      document.getElementById('btnSaveHtmlWithPhotos').addEventListener('click', () => {
+        const currentTitle = appTitleEl.textContent.trim() || DEFAULT_TITLE;
+        const totalPhotos = records.reduce((s, r) => s + (Array.isArray(r.photos) ? r.photos.length : 0), 0);
+        const now = new Date();
+        const dateTag =
+          String(now.getFullYear()) +
+          String(now.getMonth() + 1).padStart(2, '0') +
+          String(now.getDate()).padStart(2, '0');
+        const filename = `상주공고크롬북서비스_사진포함_${dateTag}.html`;
+
+        const snapshotPayload = { title: currentTitle, exportedAt: now.toISOString(), records };
+        const safeJson = JSON.stringify(snapshotPayload).replace(/<\//g, '<\\/');
+
+        const clone = document.documentElement.cloneNode(true);
+        const cTitle = clone.querySelector('#appTitle');
+        if (cTitle) cTitle.textContent = currentTitle;
+        const cDocTitle = clone.querySelector('title');
+        if (cDocTitle) cDocTitle.textContent = currentTitle;
+        const cTableBody = clone.querySelector('#tableBody');
+        if (cTableBody) cTableBody.innerHTML = '';
+        const cCardList = clone.querySelector('#cardList');
+        if (cCardList) cCardList.innerHTML = '';
+        const cSearchInput = clone.querySelector('#searchInput');
+        if (cSearchInput) cSearchInput.setAttribute('value', '');
+        const cSearchClear = clone.querySelector('#searchClear');
+        if (cSearchClear) cSearchClear.style.display = 'none';
+        const cEmpty = clone.querySelector('#emptyState');
+        if (cEmpty) cEmpty.style.display = 'none';
+        const cModal = clone.querySelector('#rowModal');
+        if (cModal) cModal.classList.remove('open');
+        const cCloudModal = clone.querySelector('#cloudModal');
+        if (cCloudModal) cCloudModal.classList.remove('open');
+        const cScanModal = clone.querySelector('#scannerModal');
+        if (cScanModal) cScanModal.classList.remove('open');
+        const cReader = clone.querySelector('#barcodeReader');
+        if (cReader) cReader.innerHTML = '';
+        const cVideo = clone.querySelector('#scannerVideo');
+        if (cVideo) cVideo.style.display = 'none';
+        const cLb = clone.querySelector('#lightbox');
+        if (cLb) cLb.classList.remove('open');
+        const cLbImg = clone.querySelector('#lightboxImg');
+        if (cLbImg) cLbImg.setAttribute('src', '');
+        const cLbMeta = clone.querySelector('#lightboxMeta');
+        if (cLbMeta) cLbMeta.textContent = '';
+        const cOcrStatus = clone.querySelector('#ocrStatus');
+        if (cOcrStatus) { cOcrStatus.className = 'ocr-status'; cOcrStatus.textContent = ''; }
+        const cOcrCands = clone.querySelector('#ocrCandidates');
+        if (cOcrCands) { cOcrCands.classList.remove('show'); cOcrCands.innerHTML = ''; }
+        const cToast = clone.querySelector('#toast');
+        if (cToast) { cToast.classList.remove('show'); cToast.textContent = ''; }
+        const cSeed = clone.querySelector('#seedBanner');
+        if (cSeed) cSeed.classList.remove('show');
+        const cStatTotal = clone.querySelector('#statTotal');
+        if (cStatTotal) cStatTotal.textContent = '0';
+        const cStatDone = clone.querySelector('#statDone');
+        if (cStatDone) cStatDone.textContent = '0';
+        const cStatTodo = clone.querySelector('#statTodo');
+        if (cStatTodo) cStatTodo.textContent = '0';
+        const cFiltered = clone.querySelector('#filteredCountText');
+        if (cFiltered) cFiltered.textContent = '';
+        const cSnapshot = clone.querySelector('#embeddedSnapshot');
+        if (cSnapshot) cSnapshot.textContent = safeJson;
+
+        const fullHtml = '<!DOCTYPE html>\n' + clone.outerHTML;
+        const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast(`사진 포함 HTML 저장 완료: ${filename} (${records.length}건, 사진 ${totalPhotos}장)`);
+      });
+
+      // CSV Export
+      function csvCell(v) { return `"${String(v ?? '').replace(/"/g, '""')}"`; }
+      document.getElementById('btnExportCsv').addEventListener('click', () => {
+        const header = ['학교연번', '접수번호', '시리얼', '고장증상', '영수증사진수', '강조표시'];
+        const lines = [header.map(csvCell).join(',')];
+        for (const r of records) {
+          const cnt = r.photos ? r.photos.length : 0;
+          lines.push([r.seq, r.receiptNo, r.serial, r.symptom, cnt, r.highlight ? '파랑강조' : ''].map(csvCell).join(','));
+        }
+        const csvContent = '\uFEFF' + lines.join('\r\n');
+        const dateTag = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const filename = `SangjuChromebook_${dateTag}.csv`;
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`CSV 저장 완료: ${filename}`);
+      });
+
+      // CSV Import (RFC-4180, UTF-8 with/without BOM, preserves photos by receiptNo+serial)
+      function parseCsv(text) {
+        const clean = text.replace(/^\uFEFF/, '');
+        const rows = [];
+        let row = [];
+        let field = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < clean.length; i++) {
+          const ch = clean[i];
+          const next = clean[i + 1];
+          if (inQuotes) {
+            if (ch === '"' && next === '"') { field += '"'; i++; }
+            else if (ch === '"') { inQuotes = false; }
+            else { field += ch; }
+          } else {
+            if (ch === '"') { inQuotes = true; }
+            else if (ch === ',') { row.push(field); field = ''; }
+            else if (ch === '\r' && next === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; }
+            else if (ch === '\n' || ch === '\r') { row.push(field); rows.push(row); row = []; field = ''; }
+            else { field += ch; }
+          }
+        }
+        if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
+        return rows.filter((r) => r.some((c) => String(c ?? '').trim() !== ''));
+      }
+
+      document.getElementById('btnImportCsv').addEventListener('click', () => {
+        hiddenCsvInput.value = '';
+        hiddenCsvInput.click();
+      });
+
+      hiddenCsvInput.addEventListener('change', (e) => {
+        const file = (e.target.files || [])[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onerror = () => showToast('CSV 파일을 읽을 수 없습니다.');
+        reader.onload = async (ev) => {
+          try {
+            const parsedRows = parseCsv(String(ev.target.result || ''));
+            if (parsedRows.length === 0) { alert('CSV 파일에 불러올 데이터가 없습니다.'); return; }
+
+            const headerNorm = parsedRows[0].map((h) => String(h ?? '').trim().replace(/\s+/g, ''));
+            const findCol = (names) => headerNorm.findIndex((h) => names.includes(h));
+            let idxSeq = findCol(['학교연번', '연번']);
+            let idxReceipt = findCol(['접수번호']);
+            let idxSerial = findCol(['시리얼', '시리얼번호', 'SN', 'S/N']);
+            let idxSymptom = findCol(['고장증상', '증상']);
+            let idxHighlight = findCol(['강조표시', '강조', '하이라이트']);
+
+            const hasHeader = idxSeq !== -1 || idxReceipt !== -1 || idxSerial !== -1 || idxSymptom !== -1;
+            const dataRows = hasHeader ? parsedRows.slice(1) : parsedRows;
+            if (!hasHeader) { idxSeq = 0; idxReceipt = 1; idxSerial = 2; idxSymptom = 3; idxHighlight = -1; }
+            if (dataRows.length === 0) { alert('CSV 파일의 헤더 아래에 데이터 행이 없습니다.'); return; }
+
+            const photoMap = new Map();
+            for (const r of records) {
+              if (Array.isArray(r.photos) && r.photos.length > 0) {
+                const key = String(r.receiptNo ?? '').trim().toLowerCase() + '||' + String(r.serial ?? '').trim().toLowerCase();
+                if (!photoMap.has(key)) photoMap.set(key, r.photos);
+              }
+            }
+
+            const truthy = (v) => ['파랑강조', '강조', 'true', '1', 'y', 'yes', 'o', 'blue'].includes(String(v ?? '').trim().toLowerCase());
+            let preservedPhotos = 0;
+            const importedRecords = dataRows.map((cols, idx) => {
+              const seq = idxSeq >= 0 ? String(cols[idxSeq] ?? '').trim() : '';
+              const receiptNo = idxReceipt >= 0 ? String(cols[idxReceipt] ?? '').trim() : '';
+              const serial = idxSerial >= 0 ? String(cols[idxSerial] ?? '').trim() : '';
+              const symptom = idxSymptom >= 0 ? String(cols[idxSymptom] ?? '').trim() : '';
+              const highlight = idxHighlight >= 0 ? truthy(cols[idxHighlight]) : false;
+              const matchKey = receiptNo.toLowerCase() + '||' + serial.toLowerCase();
+              const matchedPhotos = (receiptNo || serial) && photoMap.has(matchKey) ? photoMap.get(matchKey).slice() : [];
+              preservedPhotos += matchedPhotos.length;
+              return {
+                id: 'row_' + String(idx + 1).padStart(3, '0') + '_' + Date.now().toString(36),
+                order: idx,
+                seq,
+                receiptNo,
+                serial,
+                symptom,
+                highlight,
+                photos: matchedPhotos
+              };
+            });
+
+            const ok = confirm(
+              `CSV 파일의 ${importedRecords.length}건을 불러올까요?\n` +
+              `(같은 접수번호·시리얼이 있으면 기존 사진은 유지합니다` +
+              (preservedPhotos > 0 ? ` — 유지되는 사진: ${preservedPhotos}장)` : `)`)
+            );
+            if (!ok) return;
+
+            const currentTitle = appTitleEl.textContent.trim() || DEFAULT_TITLE;
+            const nowIso = new Date().toISOString();
+
+            if (cloudMode && fs) {
+              // Replace Firestore rows & re-attach preserved photos
+              for (const oldRec of records) {
+                await deleteRecordEverywhere(oldRec.id);
+              }
+              for (const newRec of importedRecords) {
+                await saveRecordMeta(newRec);
+                for (const p of newRec.photos) {
+                  await addPhotoToRow(newRec, p);
+                }
+              }
+            } else {
+              records = importedRecords;
+              if (db) await dbReplaceAll(currentTitle, records, nowIso);
+              render();
+            }
+
+            currentFilter = 'all';
+            searchQuery = '';
+            searchInput.value = '';
+            searchClear.style.display = 'none';
+            if (!cloudMode) render();
+            showToast(`CSV 불러오기 완료: ${importedRecords.length}건` + (preservedPhotos > 0 ? ` (기존 사진 ${preservedPhotos}장 유지)` : ''));
+          } catch (err) {
+            console.error('CSV import failed:', err);
+            alert('CSV 불러오기 중 오류가 발생했습니다: ' + (err.message || err));
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+
+      // Print / PDF
+      document.getElementById('btnPrint').addEventListener('click', () => window.print());
+
+      // Fullscreen 1D Horizontal Barcode Scanner (BarcodeDetector crop 1st + html5-qrcode fallback)
+      const scannerModal = document.getElementById('scannerModal');
+      const scannerVideo = document.getElementById('scannerVideo');
+      const scannerFrame = document.getElementById('scannerFrame');
+      const scannerStatus = document.getElementById('scannerStatus');
+      const barcodeReaderEl = document.getElementById('barcodeReader');
+      const barcodeFileInput = document.getElementById('barcodeFileInput');
+      const btnToggleTorch = document.getElementById('btnToggleTorch');
+      const zoomGroup = document.getElementById('zoomGroup');
+
+      const LINEAR_FORMATS_NATIVE = [
+        'code_128', 'code_39', 'code_93', 'codabar',
+        'ean_13', 'ean_8', 'itf', 'upc_a', 'upc_e'
+      ];
+
+      let nativeStream = null;
+      let activeVideoTrack = null;
+      let nativeScanTimer = null;
+      let nativeDetector = null;
+      let cropCanvas = null;
+      let torchEnabled = false;
+      let html5QrInstance = null;
+      let html5Running = false;
+      let scannerSolved = false;
+      let lastCandidate = '';
+      let matchStreak = 0;
+
+      function playScanBeep() {
+        try { if (navigator.vibrate) navigator.vibrate(80); } catch (_) {}
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = 1120;
+          gain.gain.value = 0.14;
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.09);
+        } catch (_) {}
+      }
+
+      function getHtml5LinearFormats() {
+        if (typeof Html5QrcodeSupportedFormats === 'undefined') return undefined;
+        const F = Html5QrcodeSupportedFormats;
+        return [
+          F.CODE_128, F.CODE_39, F.CODE_93, F.CODABAR,
+          F.EAN_13, F.EAN_8, F.ITF, F.UPC_A, F.UPC_E
+        ].filter((v) => v !== undefined);
+      }
+
+      function resetCameraControls() {
+        torchEnabled = false;
+        btnToggleTorch.classList.remove('active');
+        btnToggleTorch.style.display = 'none';
+        zoomGroup.style.display = 'none';
+        zoomGroup.querySelectorAll('.zoom-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.zoom === '1');
+        });
+      }
+
+      const scannerLaser = scannerFrame.querySelector('.scanner-laser');
+      const focusRingEl = document.getElementById('focusRing');
+      const scannerFullscreenEl = scannerModal.querySelector('.scanner-fullscreen');
+      let focusRingTimer = null;
+
+      function configureTrackCapabilities(track) {
+        activeVideoTrack = track || null;
+        resetCameraControls();
+        if (!track || typeof track.getCapabilities !== 'function') return;
+        try {
+          const caps = track.getCapabilities() || {};
+          const adv = [];
+          if (caps.focusMode && Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+            adv.push({ focusMode: 'continuous' });
+          }
+          if (caps.exposureMode && Array.isArray(caps.exposureMode) && caps.exposureMode.includes('continuous')) {
+            adv.push({ exposureMode: 'continuous' });
+          }
+          if (adv.length > 0) {
+            track.applyConstraints({ advanced: adv }).catch(() => {});
+          }
+          if (caps.torch) {
+            btnToggleTorch.style.display = 'inline-flex';
+          }
+          if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+            zoomGroup.style.display = 'inline-flex';
+            // Default zoom 1.5x for sharp close-up Chromebook serial barcodes
+            const defaultZoom = Math.max(caps.zoom.min, Math.min(caps.zoom.max, 1.5));
+            track.applyConstraints({ advanced: [{ zoom: defaultZoom }] }).catch(() => {});
+            zoomGroup.querySelectorAll('.zoom-btn').forEach((b) => {
+              b.classList.toggle('active', b.dataset.zoom === '1.5');
+            });
+          }
+        } catch (_) {}
+      }
+
+      // Tap anywhere on viewfinder to trigger manual re-focus
+      scannerFullscreenEl.addEventListener('click', (e) => {
+        if (e.target.closest('button, .zoom-group')) return;
+        const rect = scannerFullscreenEl.getBoundingClientRect();
+        focusRingEl.style.left = (e.clientX - rect.left) + 'px';
+        focusRingEl.style.top = (e.clientY - rect.top) + 'px';
+        focusRingEl.classList.add('show');
+        clearTimeout(focusRingTimer);
+        focusRingTimer = setTimeout(() => focusRingEl.classList.remove('show'), 650);
+
+        if (activeVideoTrack && typeof activeVideoTrack.getCapabilities === 'function') {
+          try {
+            const caps = activeVideoTrack.getCapabilities() || {};
+            if (caps.focusMode && caps.focusMode.includes('single-shot')) {
+              activeVideoTrack.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] })
+                .then(() => {
+                  if (caps.focusMode.includes('continuous')) {
+                    setTimeout(() => {
+                      activeVideoTrack && activeVideoTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+                    }, 350);
+                  }
+                }).catch(() => {});
+            } else if (caps.focusMode && caps.focusMode.includes('continuous')) {
+              activeVideoTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+            }
+          } catch (_) {}
+        }
+      });
+
+      btnToggleTorch.addEventListener('click', async () => {
+        if (!activeVideoTrack) return;
+        try {
+          torchEnabled = !torchEnabled;
+          await activeVideoTrack.applyConstraints({ advanced: [{ torch: torchEnabled }] });
+          btnToggleTorch.classList.toggle('active', torchEnabled);
+        } catch (_) {
+          torchEnabled = false;
+          btnToggleTorch.classList.remove('active');
+          showToast('이 기기에서는 플래시 제어를 지원하지 않습니다.');
+        }
+      });
+
+      zoomGroup.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.zoom-btn');
+        if (!btn || !activeVideoTrack) return;
+        const targetZoom = Number(btn.dataset.zoom || 1);
+        try {
+          const caps = activeVideoTrack.getCapabilities ? (activeVideoTrack.getCapabilities() || {}) : {};
+          if (caps.zoom) {
+            const clamped = Math.max(caps.zoom.min, Math.min(caps.zoom.max, targetZoom));
+            await activeVideoTrack.applyConstraints({ advanced: [{ zoom: clamped }] });
+          }
+          zoomGroup.querySelectorAll('.zoom-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        } catch (_) {
+          showToast('줌 조절이 지원되지 않는 카메라입니다.');
+        }
+      });
+
+      async function stopBarcodeScanner() {
+        if (nativeScanTimer) {
+          clearInterval(nativeScanTimer);
+          nativeScanTimer = null;
+        }
+        if (nativeStream) {
+          try { nativeStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+          nativeStream = null;
+        }
+        scannerVideo.srcObject = null;
+        scannerVideo.style.display = 'none';
+        activeVideoTrack = null;
+
+        if (html5QrInstance) {
+          try {
+            if (html5Running) await html5QrInstance.stop();
+          } catch (_) {}
+          try { await html5QrInstance.clear(); } catch (_) {}
+          html5QrInstance = null;
+        }
+        html5Running = false;
+        barcodeReaderEl.innerHTML = '';
+        barcodeReaderEl.style.display = 'none';
+        resetCameraControls();
+      }
+
+      async function closeScannerModal() {
+        await stopBarcodeScanner();
+        scannerModal.classList.remove('open');
+        scannerSolved = false;
+        lastCandidate = '';
+        matchStreak = 0;
+      }
+
+      async function confirmDecodedSerial(rawVal, fmtName) {
+        if (scannerSolved) return;
+        const value = String(rawVal || '').trim();
+        if (!value) return;
+
+        const fmt = String(fmtName || '').toLowerCase();
+        const isFast1D = (fmt === 'code_128' || fmt === 'code_39') && value.length >= 6;
+
+        if (!isFast1D) {
+          if (value === lastCandidate) {
+            matchStreak++;
+          } else {
+            lastCandidate = value;
+            matchStreak = 1;
+          }
+          if (matchStreak < 2) {
+            scannerStatus.textContent = `확인 중: ${value}`;
+            return;
+          }
+        }
+
+        scannerSolved = true;
+        if (scannerLaser) scannerLaser.classList.add('hit');
+        scannerFrame.classList.add('hit');
+        scannerStatus.textContent = `인식 완료: ${value}`;
+        playScanBeep();
+        fieldSerial.value = value;
+        await new Promise((r) => setTimeout(r, 220));
+        await closeScannerModal();
+        if (scannerLaser) scannerLaser.classList.remove('hit');
+        scannerFrame.classList.remove('hit');
+        showToast(`시리얼 인식 완료: ${value}`);
+        fieldSerial.focus();
+      }
+
+      async function forceApplyDecodedSerial(rawVal) {
+        if (scannerSolved) return;
+        const value = String(rawVal || '').trim();
+        if (!value) return;
+        scannerSolved = true;
+        playScanBeep();
+        fieldSerial.value = value;
+        await closeScannerModal();
+        showToast(`시리얼 인식 완료: ${value}`);
+        fieldSerial.focus();
+      }
+
+      async function startNativeCroppedScanner() {
+        if (typeof window.BarcodeDetector !== 'function') return false;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+
+        try {
+          let formats = LINEAR_FORMATS_NATIVE;
+          if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+            const supported = await window.BarcodeDetector.getSupportedFormats();
+            const filtered = LINEAR_FORMATS_NATIVE.filter((f) => supported.includes(f));
+            if (filtered.length > 0) formats = filtered;
+          }
+          nativeDetector = new window.BarcodeDetector({ formats });
+        } catch (_) {
+          return false;
+        }
+
+        // Open high-res rear camera with continuous autofocus
+        try {
+          nativeStream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1920, min: 1280 },
+              height: { ideal: 1080, min: 720 },
+              focusMode: { ideal: 'continuous' }
+            }
+          });
+        } catch (_) {
+          nativeStream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: 'environment' }
+          });
+        }
+
+        barcodeReaderEl.style.display = 'none';
+        scannerVideo.style.display = 'block';
+        scannerVideo.srcObject = nativeStream;
+        await scannerVideo.play();
+
+        const track = nativeStream.getVideoTracks()[0];
+        configureTrackCapabilities(track);
+
+        if (!cropCanvas) cropCanvas = document.createElement('canvas');
+        const ctx = cropCanvas.getContext('2d', { willReadFrequently: true });
+        let scanningTick = false;
+
+        let tickCount = 0;
+        const statusDots = ['●○○', '○●○', '○○●'];
+
+        scannerStatus.textContent = '1D 고정밀 스캔 중 ●○○ (화면을 탭하면 초점 재맞춤)';
+        nativeScanTimer = setInterval(async () => {
+          if (scanningTick || scannerSolved || scannerVideo.readyState < 2) return;
+          scanningTick = true;
+          tickCount++;
+          if (tickCount % 6 === 0 && !scannerSolved) {
+            scannerStatus.textContent = `1D 고정밀 스캔 중 ${statusDots[(tickCount / 6) % 3 | 0]} (화면 탭: 초점 재맞춤)`;
+          }
+          try {
+            const vw = scannerVideo.videoWidth;
+            const vh = scannerVideo.videoHeight;
+            if (vw > 0 && vh > 0) {
+              const vRect = scannerVideo.getBoundingClientRect();
+              const fRect = scannerFrame.getBoundingClientRect();
+              const scale = Math.max(vRect.width / vw, vRect.height / vh);
+              const displayW = vw * scale;
+              const displayH = vh * scale;
+              const offsetX = (displayW - vRect.width) / 2;
+              const offsetY = (displayH - vRect.height) / 2;
+
+              // Tight center horizontal band around the red laser line
+              const bandH = fRect.height * 0.68;
+              const bandTop = fRect.top + (fRect.height - bandH) / 2;
+
+              const sx = Math.max(0, Math.floor((fRect.left - vRect.left + offsetX) / scale));
+              const sy = Math.max(0, Math.floor((bandTop - vRect.top + offsetY) / scale));
+              const sw = Math.min(vw - sx, Math.floor(fRect.width / scale));
+              const sh = Math.min(vh - sy, Math.floor(bandH / scale));
+
+              if (sw > 40 && sh > 20) {
+                cropCanvas.width = sw;
+                cropCanvas.height = sh;
+                ctx.drawImage(scannerVideo, sx, sy, sw, sh, 0, 0, sw, sh);
+
+                // Alternate raw crop and high-contrast grayscale crop for maximum 1D hit rate
+                if (tickCount % 2 === 0) {
+                  const imgData = ctx.getImageData(0, 0, sw, sh);
+                  const d = imgData.data;
+                  for (let i = 0; i < d.length; i += 4) {
+                    const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                    const c = Math.max(0, Math.min(255, (g - 128) * 1.75 + 128));
+                    d[i] = d[i + 1] = d[i + 2] = c;
+                  }
+                  ctx.putImageData(imgData, 0, 0);
+                }
+
+                const hits = await nativeDetector.detect(cropCanvas);
+                if (Array.isArray(hits) && hits.length > 0 && hits[0].rawValue) {
+                  await confirmDecodedSerial(hits[0].rawValue, hits[0].format);
+                }
+              }
+            }
+          } catch (_) {}
+          scanningTick = false;
+        }, 85);
+
+        return true;
+      }
+
+      async function startHtml5FallbackScanner() {
+        if (typeof Html5Qrcode === 'undefined') {
+          scannerStatus.textContent = '스캐너 라이브러리 로딩에 실패했습니다. [이미지 파일로 읽기]를 이용해 주세요.';
+          return false;
+        }
+        scannerVideo.style.display = 'none';
+        barcodeReaderEl.style.display = 'block';
+
+        const formats = getHtml5LinearFormats();
+        const opts = {
+          verbose: false,
+          experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+        };
+        if (formats && formats.length > 0) opts.formatsToSupport = formats;
+
+        html5QrInstance = new Html5Qrcode('barcodeReader', opts);
+        await html5QrInstance.start(
+          { facingMode: 'environment' },
+          {
+            fps: 15,
+            disableFlip: true,
+            qrbox: (viewW, viewH) => {
+              const w = Math.max(220, Math.min(Math.floor(viewW * 0.88), 480));
+              const h = Math.max(110, Math.min(Math.floor(viewH * 0.28), 175));
+              return { width: w, height: h };
+            }
+          },
+          (decodedText, decodedResult) => { const fmt = decodedResult && decodedResult.result && decodedResult.result.format ? decodedResult.result.format.formatName : ''; confirmDecodedSerial(decodedText, fmt); },
+          () => {}
+        );
+        html5Running = true;
+        scannerStatus.textContent = '가로 바코드를 비춰 주세요.';
+
+        // Bind torch/zoom controls if html5-qrcode exposed a track
+        setTimeout(() => {
+          const v = barcodeReaderEl.querySelector('video');
+          if (v && v.srcObject && v.srcObject.getVideoTracks) {
+            configureTrackCapabilities(v.srcObject.getVideoTracks()[0]);
+          }
+        }, 350);
+
+        return true;
+      }
+
+      async function openScannerModal() {
+        scannerSolved = false;
+        lastCandidate = '';
+        matchStreak = 0;
+        scannerStatus.textContent = '카메라 준비 중...';
+        scannerModal.classList.add('open');
+
+        try {
+          const startedNative = await startNativeCroppedScanner();
+          if (!startedNative) {
+            await startHtml5FallbackScanner();
+          }
+        } catch (err) {
+          console.warn('Scanner start error:', err);
+          scannerStatus.textContent = '카메라를 열 수 없습니다. 권한을 확인하거나 [이미지 파일로 읽기]를 사용해 주세요.';
+        }
+      }
+
+      document.getElementById('btnScanSerial').addEventListener('click', openScannerModal);
+      document.getElementById('btnCloseScanner').addEventListener('click', closeScannerModal);
+
+      document.getElementById('btnScanFromFile').addEventListener('click', () => {
+        barcodeFileInput.value = '';
+        barcodeFileInput.click();
+      });
+
+      barcodeFileInput.addEventListener('change', async (e) => {
+        const file = (e.target.files || [])[0];
+        if (!file) return;
+        scannerStatus.textContent = '이미지에서 가로 바코드 분석 중...';
+        await stopBarcodeScanner();
+
+        // 1) Try native BarcodeDetector first on file
+        if (typeof window.BarcodeDetector === 'function') {
+          try {
+            let formats = LINEAR_FORMATS_NATIVE;
+            if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+              const supported = await window.BarcodeDetector.getSupportedFormats();
+              const filtered = LINEAR_FORMATS_NATIVE.filter((f) => supported.includes(f));
+              if (filtered.length > 0) formats = filtered;
+            }
+            const det = new window.BarcodeDetector({ formats });
+            if (typeof window.createImageBitmap === 'function') {
+              const bmp = await createImageBitmap(file);
+              const hits = await det.detect(bmp);
+              if (bmp.close) bmp.close();
+              if (Array.isArray(hits) && hits[0] && hits[0].rawValue) {
+                await forceApplyDecodedSerial(hits[0].rawValue);
+                return;
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 2) Fallback to html5-qrcode scanFile
+        if (typeof Html5Qrcode !== 'undefined') {
+          try {
+            barcodeReaderEl.style.display = 'none';
+            const formats = getHtml5LinearFormats();
+            const fileScanner = new Html5Qrcode(
+              'barcodeReader',
+              formats ? { formatsToSupport: formats, verbose: false } : { verbose: false }
+            );
+            const decoded = await fileScanner.scanFile(file, false);
+            try { await fileScanner.clear(); } catch (_) {}
+            if (decoded) {
+              await forceApplyDecodedSerial(decoded);
+              return;
+            }
+          } catch (err) {
+            console.warn('File barcode scan failed:', err);
+          }
+        }
+        scannerStatus.textContent = '바코드를 찾지 못했습니다. 가로 바코드가 선명하게 찍힌 사진으로 다시 시도해 주세요.';
+      });
+
+      // Serial Text OCR (Lazy-loaded Tesseract.js v5 + grayscale/contrast preprocessing + smart candidate chips)
+      const ocrImageInput = document.getElementById('ocrImageInput');
+      const ocrStatusEl = document.getElementById('ocrStatus');
+      const ocrCandidatesEl = document.getElementById('ocrCandidates');
+      const TESSERACT_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      let tesseractLoadPromise = null;
+      let tesseractWorker = null;
+
+      function resetOcrUi() {
+        ocrStatusEl.className = 'ocr-status';
+        ocrStatusEl.textContent = '';
+        ocrCandidatesEl.classList.remove('show');
+        ocrCandidatesEl.innerHTML = '';
+      }
+
+      function setOcrStatus(type, msg) {
+        ocrStatusEl.className = 'ocr-status' + (type ? ' ' + type : '');
+        ocrStatusEl.textContent = msg;
+      }
+
+      function loadTesseractScript() {
+        if (window.Tesseract) return Promise.resolve();
+        if (tesseractLoadPromise) return tesseractLoadPromise;
+        tesseractLoadPromise = new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = TESSERACT_CDN;
+          s.async = true;
+          s.onload = () => resolve();
+          s.onerror = () => {
+            tesseractLoadPromise = null;
+            reject(new Error('Tesseract.js CDN을 불러오지 못했습니다.'));
+          };
+          document.head.appendChild(s);
+        });
+        return tesseractLoadPromise;
+      }
+
+      async function getOcrWorker(onProgress) {
+        await loadTesseractScript();
+        if (!tesseractWorker) {
+          tesseractWorker = await window.Tesseract.createWorker('eng', 1, {
+            logger: (m) => {
+              if (onProgress && m && m.status === 'recognizing text' && typeof m.progress === 'number') {
+                onProgress(Math.round(m.progress * 100));
+              }
+            }
+          });
+          await tesseractWorker.setParameters({
+            tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-'
+          });
+        }
+        return tesseractWorker;
+      }
+
+      function preprocessOcrImage(file) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            const maxDim = 1600;
+            const minDim = 900;
+            if (w > maxDim || h > maxDim) {
+              if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+              else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            } else if (w < minDim && h < minDim) {
+              const scale = Math.min(2.2, minDim / Math.max(w, h));
+              w = Math.round(w * scale);
+              h = Math.round(h * scale);
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+
+            // Grayscale + contrast boost
+            const imgData = ctx.getImageData(0, 0, w, h);
+            const d = imgData.data;
+            let sum = 0;
+            const len = d.length / 4;
+            const grays = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+              const g = Math.round(0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]);
+              grays[i] = g;
+              sum += g;
+            }
+            const mean = sum / Math.max(1, len);
+            const factor = 1.65;
+            for (let i = 0; i < len; i++) {
+              let v = (grays[i] - mean) * factor + mean;
+              v = Math.max(0, Math.min(255, Math.round(v)));
+              d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+            }
+            ctx.putImageData(imgData, 0, 0);
+            resolve(canvas);
+          };
+          img.onerror = (err) => {
+            URL.revokeObjectURL(url);
+            reject(err);
+          };
+          img.src = url;
+        });
+      }
+
+      function extractSerialCandidates(rawText) {
+        const text = String(rawText || '').toUpperCase();
+        const found = [];
+        const seen = new Set();
+
+        const pushCand = (val) => {
+          const clean = String(val || '').replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '');
+          if (clean.length < 7 || clean.length > 20) return;
+          if (!/[A-Z]/.test(clean) || !/[0-9]/.test(clean)) return;
+          if (!seen.has(clean)) {
+            seen.add(clean);
+            found.push(clean);
+          }
+        };
+
+        // 1) Right after S/N, SN, SERIAL keywords
+        const labelRegex = /(?:S\/N|SERIAL\s*NO|SERIAL\s*NUMBER|SERIAL|SN)[^A-Z0-9]{0,4}([A-Z0-9-]{7,20})/g;
+        let m;
+        while ((m = labelRegex.exec(text)) !== null) {
+          pushCand(m[1]);
+        }
+
+        // 2) Chromebook prefix (e.g. 5LGH...)
+        const chromebookRegex = /5LGH[A-Z0-9]{6,16}/g;
+        while ((m = chromebookRegex.exec(text)) !== null) {
+          pushCand(m[0]);
+        }
+
+        // 3) Any 7-20 char mixed alphanumeric token
+        const tokenRegex = /[A-Z0-9][A-Z0-9-]{5,18}[A-Z0-9]/g;
+        while ((m = tokenRegex.exec(text)) !== null) {
+          pushCand(m[0]);
+        }
+
+        return found.slice(0, 6);
+      }
+
+      function renderOcrCandidates(candidates) {
+        ocrCandidatesEl.innerHTML = '';
+        const lbl = document.createElement('div');
+        lbl.className = 'ocr-cand-label';
+        lbl.textContent = '인식된 시리얼 후보 (탭하여 바로 입력):';
+        ocrCandidatesEl.appendChild(lbl);
+
+        candidates.forEach((cand) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ocr-chip';
+          btn.textContent = cand;
+          btn.addEventListener('click', () => {
+            fieldSerial.value = cand;
+            playScanBeep();
+            ocrCandidatesEl.classList.remove('show');
+            ocrCandidatesEl.innerHTML = '';
+            setOcrStatus('ok', `시리얼 입력 완료: ${cand}`);
+            showToast(`시리얼 입력 완료: ${cand}`);
+            fieldSerial.focus();
+          });
+          ocrCandidatesEl.appendChild(btn);
+        });
+        ocrCandidatesEl.classList.add('show');
+      }
+
+      document.getElementById('btnOcrSerial').addEventListener('click', () => {
+        ocrImageInput.value = '';
+        ocrImageInput.click();
+      });
+
+      ocrImageInput.addEventListener('change', async (e) => {
+        const file = (e.target.files || [])[0];
+        if (!file) return;
+
+        resetOcrUi();
+        setOcrStatus('', 'OCR 엔진 불러오는 중... (첫 실행 시 잠시 걸릴 수 있습니다)');
+        showToast('글자 인식 중...');
+
+        try {
+          const canvas = await preprocessOcrImage(file);
+          const worker = await getOcrWorker((pct) => {
+            setOcrStatus('', `글자 인식 중... (${pct}%)`);
+          });
+          setOcrStatus('', '글자 인식 중...');
+          const res = await worker.recognize(canvas);
+          const rawText = res && res.data ? (res.data.text || '') : '';
+          const candidates = extractSerialCandidates(rawText);
+
+          if (candidates.length === 1) {
+            const best = candidates[0];
+            fieldSerial.value = best;
+            playScanBeep();
+            setOcrStatus('ok', `인식 완료: ${best}`);
+            showToast(`시리얼 글자 인식 완료: ${best}`);
+            fieldSerial.focus();
+          } else if (candidates.length >= 2) {
+            setOcrStatus('ok', `후보 ${candidates.length}개를 찾았습니다. 아래에서 선택하세요.`);
+            renderOcrCandidates(candidates);
+          } else {
+            const preview = rawText.replace(/\s+/g, ' ').trim().slice(0, 60);
+            const tip = preview
+              ? `시리얼 후보를 찾지 못했습니다. (인식 원문: "${preview}") — 글자가 크고 선명하게 나오도록 가까이에서 다시 찍어주세요.`
+              : '글자를 인식하지 못했습니다. 조명이 밝은 곳에서 가까이 다시 찍어주세요.';
+            setOcrStatus('err', tip);
+            showToast('시리얼을 찾지 못했습니다. 다시 찍어주세요.');
+          }
+        } catch (err) {
+          console.error('OCR failed:', err);
+          setOcrStatus('err', '글자 인식에 실패했습니다. 네트워크 연결 또는 사진 상태를 확인해 주세요.');
+          showToast('OCR 오류: 다시 시도해 주세요.');
+        }
+      });
+
+      // Keyboard Escape close
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (scannerModal.classList.contains('open')) closeScannerModal();
+          else if (lightbox.classList.contains('open')) closeLightbox();
+          else if (cloudModal.classList.contains('open')) closeCloudModal();
+          else if (rowModal.classList.contains('open')) closeRowModal();
+        }
+      });
+
+      initApp();
+    })();
+  </script>
+</body>
+</html>
